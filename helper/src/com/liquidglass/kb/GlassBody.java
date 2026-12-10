@@ -572,7 +572,7 @@ final class GlassBody {
             }
             if ((!sameBounds || frostChanged) && !slab.isEmpty()) updateFrost(frostK);
             if (slab.isEmpty()) resetBlur();
-            else if (windowBlur != null) windowBlur.request(r, radiusPx, flat ? 0f : 26 * dp);
+            else if (windowBlur != null) windowBlur.request(r, radiusPx, flat ? 0f : 26 * dp, docked);
             tintFactor = tintK;
             edgeFactor = edgeK;
 
@@ -655,19 +655,20 @@ final class GlassBody {
                             && wm != null && wm.isCrossWindowBlurEnabled()) {
                         windowBlur = new FrostWindow(host, this);
                         slab.round(blurBounds);
-                        windowBlur.request(blurBounds, blurRadius, r);
+                        windowBlur.request(blurBounds, blurRadius, r, docked);
                     }
                 }
                 Log.i(TAG, "body blur=" + (blur != null) + " slab=" + slab);
             } else if (windowBlur != null && windowBlur.idle()) {
                 // the frost window closes whenever the keyboard hides: reopen it on the next show
                 slab.round(blurBounds);
-                windowBlur.request(blurBounds, blurRadius, r);
+                windowBlur.request(blurBounds, blurRadius, r, docked);
             }
             if (blur != null) {
                 blur.setBounds((int) slab.left, (int) slab.top, (int) slab.right, (int) slab.bottom);
                 blur.draw(c);
-            } else if (blurRadius > 0 && (windowBlur == null || !windowBlur.showing())) {
+            } else if (blurRadius > 0 && (windowBlur == null || !windowBlur.showing())
+                    && (!flat || !FrostWindow.covers(host))) {
                 c.drawPath(clip, frost);
                 if (!flat) c.drawPath(clip, frostSheen);
             }

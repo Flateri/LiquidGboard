@@ -1,0 +1,79 @@
+name: Build LiquidGboard Installer
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-installer:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK platform 36 and build-tools 35.0.0
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(command -v sdkmanager || echo "$SDK/cmdline-tools/latest/bin/sdkmanager")"
+          echo "Using SDK=$SDK SDKMANAGER=$SDKMANAGER"
+          { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK" --licenses > /dev/null
+          "$SDKMANAGER" --sdk_root="$SDK" "platforms;android-36" "build-tools;35.0.0"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+
+      - name: Download latest APKEditor.jar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p work/tools
+          APKEDITOR_URL="$(curl -fsSL \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            https://api.github.com/repos/REAndroid/APKEditor/releases/latest \
+            | python3 -c 'import json, sys; assets = json.load(sys.stdin)["assets"]; print(next(a["browser_download_url"] for a in assets if a["name"].endswith(".jar")))')"
+          echo "Downloading $APKEDITOR_URL"
+          curl -fsSL -L "$APKEDITOR_URL" -o work/tools/APKEditor.jar
+
+      - name: Compile helper Java sources and dex with d8
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
+          BT="$(ls -d "$SDK"/build-tools/* 2>/dev/null | sort -V | tail -1)"
+          ANDROID_JAR="$SDK/platforms/android-36/android.jar"
+          tool() { if head -c2 "$1" 2>/dev/null | grep -q '#!'; then echo bash "$1"; else echo "$1"; fi; }
+          read -r -a D8 <<<"$(tool "$BT/d8")"
+
+          mkdir -p work/stubs work/classes work/dex
+          javac -nowarn -source 11 -target 11 -cp "$ANDROID_JAR" -d work/stubs $(find helper/stubs -name '*.java')
+          javac -nowarn -source 11 -target 11 -cp "$ANDROID_JAR:work/stubs" -d work/classes helper/src/com/liquidglass/kb/*.java
+          "${D8[@]}" --min-api 32 --lib "$ANDROID_JAR" --classpath work/stubs --output work/dex $(find work/classes -name '*.class')
+          test -f work/dex/classes.dex
+
+      - name: Build LiquidGboard Installer APK
+        env:
+          LIQUIDGBOARD_NEW_KEY: '1'
+          LIQUIDGBOARD_KS_PASS: ${{ secrets.LIQUIDGBOARD_KS_PASS || 'liquidgboard-ci' }}
+        run: |
+          set -euo pipefail
+          chmod +x ./installer/build-installer.sh
+          ./installer/build-installer.sh work/tools/APKEditor.jar work/dex/classes.dex
+          test -f installer/out/LiquidGboard-Installer.apk
+
+      - name: Upload LiquidGboard Installer APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: LiquidGboard-Installer
+          path: installer/out/LiquidGboard-Installer.apk
+          if-no-files-found: error
