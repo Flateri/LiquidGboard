@@ -9,8 +9,6 @@ import static com.liquidglass.kb.GlassBody.glassOutsideRoot;
 import static com.liquidglass.kb.GlassBody.keyBounds;
 import static com.liquidglass.kb.GlassBody.lastPanel;
 import static com.liquidglass.kb.GlassBody.universalNavStrip;
-import static com.liquidglass.kb.GlassCandidates.TAG_WORD;
-import static com.liquidglass.kb.GlassCandidates.candidatePill;
 import static com.liquidglass.kb.GlassCandidates.isCandidate;
 import static com.liquidglass.kb.GlassCaps.KeyDrawable;
 import static com.liquidglass.kb.GlassCaps.Probe;
@@ -406,12 +404,6 @@ public final class Glass {
                     relabel = true;
                 }
             }
-            Object kw = k.getTag(TAG_WORD);
-            if (kw instanceof String && HonorGlass.available() && Prefs.b(c, Prefs.KEY_GLASS)) {      // suggestion changed: re-hug the new word
-                TextView lt = firstText(k);
-                String cur = lt != null && lt.getText() != null ? lt.getText().toString() : "";
-                if (!cur.equals(kw) && lt != null) candidatePill(k, lt, cur, dark(c), k.getResources().getDisplayMetrics().density);
-            }
             Object kc = k.getTag(TAG_CAP);
             if (kc instanceof RectF && !hintCurrent(k, (RectF) kc)) placeHints(k, (RectF) kc, k.getResources().getDisplayMetrics().density);
             if (honor && (lc != 0 || k.getTag(TAG_LBL) != null)) labelCheck(k, lc);
@@ -473,6 +465,7 @@ public final class Glass {
     private static boolean innerFill(ViewGroup g) {
         for (int i = 0; i < g.getChildCount(); i++) {
             View ch = g.getChildAt(i);
+            if (GlassSkin.isDivider(ch)) continue;
             if (ch.getBackground() != null && !ch.getClass().getName().endsWith("CardView")) return true;
             if (ch instanceof ViewGroup && !(ch instanceof TextView) && innerFill((ViewGroup) ch)) return true;
         }
@@ -947,6 +940,7 @@ public final class Glass {
     private static void stripSolidBars(ViewGroup g) {
         for (int i = 0; i < g.getChildCount(); i++) {
             View v = g.getChildAt(i);
+            if (GlassSkin.isDivider(v)) continue;
             Drawable bg = v.getBackground();
             if (bg instanceof ColorDrawable && Color.alpha(((ColorDrawable) bg).getColor()) > 0) v.setBackground(null);
             if (v instanceof ViewGroup && !v.getClass().getName().endsWith("SoftKeyView")) stripSolidBars((ViewGroup) v);

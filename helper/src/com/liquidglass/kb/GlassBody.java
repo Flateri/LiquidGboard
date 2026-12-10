@@ -637,7 +637,10 @@ final class GlassBody {
             edgeFactor = edgeK;
 
             float top = slab.top, bottom = slab.bottom;
-            int base = scaleAlpha(dark ? 0x3a101217 : 0x55e9ecf2, tintK);
+            // Dark mode uses a subtle cool-white frosted lift instead of black smoke so the body
+            // stays clearly glassy over colorful wallpapers while lifting pure-black (#000000) apps
+            // to a soft elevated dark gray (~#1D1E1F -> #18181A, like iOS dark glass / stock Gboard).
+            int base = scaleAlpha(dark ? 0x1cd8dee8 : 0x55e9ecf2, tintK);
             if (!flat && !docked && !slab.isEmpty()) {
                 float side = Math.min(12 * dp / slab.width(), 0.49f);
                 int falloff = scaleAlpha(dark ? 0x5910141c : 0x35253855, edgeK);
@@ -650,13 +653,13 @@ final class GlassBody {
                 tint.setColor(base);  // continue the slab's bottom tint with no seam
             } else if (!slab.isEmpty()) {
                 tint.setShader(new LinearGradient(0, top, 0, bottom,
-                        scaleAlpha(dark ? 0x261a1d24 : 0x40f6f7fb, tintK), base, Shader.TileMode.CLAMP));
+                        scaleAlpha(dark ? 0x22dce2ec : 0x40f6f7fb, tintK), base, Shader.TileMode.CLAMP));
                 sheen.setShader(new LinearGradient(0, top, 0, top + 90 * dp,
-                        scaleAlpha(dark ? 0x14ffffff : 0x40ffffff, edgeK), 0x00ffffff, Shader.TileMode.CLAMP));
+                        scaleAlpha(dark ? 0x16ffffff : 0x40ffffff, edgeK), 0x00ffffff, Shader.TileMode.CLAMP));
                 float bevelDepth = Math.min(18 * dp, slab.height() / 2f);
                 bevel.setShader(new LinearGradient(0, top, 0, top + bevelDepth,
                         new int[]{scaleAlpha(dark ? 0x42ffffff : 0xb0ffffff, edgeK),
-                                scaleAlpha(dark ? 0x2210141c : 0x221f304f, edgeK), 0x0010141c},
+                                scaleAlpha(dark ? 0x1210141c : 0x221f304f, edgeK), 0x0010141c},
                         new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
             }
             invalidateSelf();
@@ -741,7 +744,7 @@ final class GlassBody {
             c.drawPath(clip, tint);
             if (panel) {
                 if (panelPaint == null) panelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-                panelPaint.setColor(dark ? 0x2a101217 : 0x30ffffff);
+                panelPaint.setColor(dark ? 0x38282c34 : 0x30ffffff);
                 c.drawPath(clip, panelPaint);
             }
             if (flat) {

@@ -68,6 +68,7 @@ final class GlassLabels {
     }
 
     static void paintUniversal(View v, int color) {
+        if (GlassSkin.isDivider(v)) return;
         if (v instanceof TextView) {
             TextView text = (TextView) v;
             ownTextColor(text, TAG_UNIVERSAL_COLOR, color, false);

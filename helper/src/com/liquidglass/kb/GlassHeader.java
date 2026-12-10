@@ -398,7 +398,7 @@ final class GlassHeader {
     private static void headerPills(View v, int rootW, boolean dark, float dp, boolean insideGlass) {
         if (v.getVisibility() != View.VISIBLE || v.getWidth() == 0 || v.getHeight() == 0) return;
         String cls = v.getClass().getName();
-        if (cls.contains("AccessPoint")) return;                 // toolbar icons: glassed elsewhere
+        if (cls.contains("AccessPoint") || cls.contains("CandidatesHolder")) return; // toolbar icons & candidates stay bare
         if (cls.endsWith("CardView") || v instanceof android.widget.ImageView) return; // thumbnails clip to their card
         Drawable bg = v.getBackground();
         boolean softKey = cls.endsWith("SoftKeyView");
@@ -698,6 +698,23 @@ final class GlassHeader {
         for (Object p = k.getParent(); p instanceof View; p = ((View) p).getParent()) {
             if ("keyboard_header_view_holder".equals(idName((View) p))) return true;
             if (((View) p).getTag(TAG_DONE) != null) return false;
+        }
+        return false;
+    }
+
+    /** Right-side voice / microphone button in the top bar: the only header icon that keeps a circular glass bubble. */
+    static boolean isVoiceHeaderKey(View k) {
+        if (!inHeader(k)) return false;
+        String id = idName(k);
+        if (id != null) {
+            String lid = id.toLowerCase(java.util.Locale.ROOT);
+            if ("key_pos_header_power_key".equals(lid) || lid.contains("voice") || lid.contains("mic")) return true;
+        }
+        if (accentKeys.containsKey(k)) return true;
+        CharSequence cd = k.getContentDescription();
+        if (cd != null) {
+            String d = cd.toString().toLowerCase(java.util.Locale.ROOT);
+            if (d.contains("voice") || d.contains("mic") || d.contains("dictat") || d.contains("voz")) return true;
         }
         return false;
     }

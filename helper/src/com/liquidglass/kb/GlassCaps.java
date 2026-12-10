@@ -283,10 +283,10 @@ final class GlassCaps {
             outerEdge.set(cap);
             outerEdge.inset(0.5f * dp, 0.5f * dp);
             fill.setShader(new LinearGradient(0, cap.top, 0, cap.bottom,
-                    white(dark ? 46 : 140, tint), white(dark ? 18 : 89, tint), Shader.TileMode.CLAMP));
+                    white(dark ? 54 : 140, tint), white(dark ? 36 : 89, tint), Shader.TileMode.CLAMP));
             // Rim lit from the top-left, fading to a faint edge bottom-right: reads as a curved edge
             rim.setShader(new LinearGradient(cap.left, cap.top, cap.right, cap.bottom,
-                    new int[]{white(dark ? 140 : 255, edge), white(dark ? 26 : 102, edge), white(dark ? 64 : 179, edge)},
+                    new int[]{white(dark ? 155 : 255, edge), white(dark ? 34 : 102, edge), white(dark ? 74 : 179, edge)},
                     new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
             // Light caught inside the bottom edge, like a lens focusing it
             lip.setShader(new LinearGradient(0, cap.bottom - 8 * dp * depth, 0, cap.bottom,

@@ -88,6 +88,7 @@ final class GlassSkin {
 
     /** Remove shape fills (circle backgrounds) from a key's inner views and layered icons. */
     static boolean fills(View v, View key, StringBuilder desc) {
+        if (v != key && isDivider(v)) return false;
         boolean found = false;
         if (v != key) {
             Drawable bg = v.getBackground();
@@ -128,7 +129,17 @@ final class GlassSkin {
         }
     }
 
-    /** Remove Gboard's painted fills inside a key, keep its label/icon. */
+    /** Subtle vertical divider (e.g. between suggestion words): keep intact, never strip as a skin fill. */
+    static boolean isDivider(View v) {
+        int w = v.getWidth(), h = v.getHeight();
+        float dp = v.getResources().getDisplayMetrics().density;
+        if (w > 0 && h > 0 && w <= Math.ceil(3f * dp) && h >= 8f * dp && h >= w * 3) return true;
+        String id = idName(v);
+        return id != null && id.toLowerCase(java.util.Locale.ROOT).contains("divider")
+                && (w == 0 || w <= Math.ceil(6f * dp));
+    }
+
+    /** Remove Gboard's painted fills inside a key, keep its label/icon and candidate dividers. */
     static void stripBackgrounds(View v) {
         Drawable bg = v.getBackground();
         if (bg != null && !(bg instanceof Probe) && !(bg instanceof KeyDrawable)) v.setBackground(null);
@@ -137,6 +148,7 @@ final class GlassSkin {
             ViewGroup g = (ViewGroup) v;
             for (int i = 0; i < g.getChildCount(); i++) {
                 View ch = g.getChildAt(i);
+                if (isDivider(ch)) continue;
                 if (ch.getBackground() instanceof Probe) HonorGlass.clear(ch);          // stale inner glass: one body per key
                 if (ch.getBackground() != null && !ch.getClass().getName().endsWith("CardView")) ch.setBackground(null); // thumbnails clip to their card
                 if (ch instanceof ViewGroup && !(ch instanceof TextView)) stripBackgrounds(ch);

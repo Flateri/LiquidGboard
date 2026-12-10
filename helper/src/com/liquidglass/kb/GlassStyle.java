@@ -5,7 +5,6 @@ import static com.liquidglass.kb.Glass.dark;
 import static com.liquidglass.kb.Glass.idName;
 import static com.liquidglass.kb.Glass.styled;
 import static com.liquidglass.kb.GlassCandidates.TAG_WORD;
-import static com.liquidglass.kb.GlassCandidates.candidatePill;
 import static com.liquidglass.kb.GlassCandidates.isCandidate;
 import static com.liquidglass.kb.GlassCaps.KeyDrawable;
 import static com.liquidglass.kb.GlassCaps.Probe;
@@ -16,6 +15,7 @@ import static com.liquidglass.kb.GlassGeometry.resetHints;
 import static com.liquidglass.kb.GlassGeometry.winTop;
 import static com.liquidglass.kb.GlassHeader.accentKeys;
 import static com.liquidglass.kb.GlassHeader.inHeader;
+import static com.liquidglass.kb.GlassHeader.isVoiceHeaderKey;
 import static com.liquidglass.kb.GlassHeader.loggedFills;
 import static com.liquidglass.kb.GlassHeader.wideHeaderKey;
 import static com.liquidglass.kb.GlassLabels.firstText;
@@ -152,10 +152,7 @@ final class GlassStyle {
     static void reconcileUniversalKey(View key, KeyDrawable cap, boolean dark) {
         styleUniversalLabels(key, dark);
         if (cap == null) return;
-        if (isCandidate(key)) {
-            GlassCandidates.reconcileUniversal(key, cap);
-            return;
-        }
+        if (isCandidate(key)) return;
         if (cap.round) {
             cap.updateAccent(isAccentKey(key) || accentKeys.containsKey(key));
             shiftContent(key, cap.drop);
@@ -180,41 +177,31 @@ final class GlassStyle {
     static void styleKey(View k, boolean honor, boolean keyGlass, boolean dark, float dp, String sig) {
         if (honor && keyGlass && accentKeys.containsKey(k)) return;
         boolean cand = isCandidate(k);
+        boolean header = inHeader(k);
+        boolean voiceHeader = header && !cand && isVoiceHeaderKey(k);
+        boolean wideHeader = header && !cand && wideHeaderKey(k);
+        // Suggestion words and non-voice top toolbar icons render bare (no glass pills/bubbles);
+        // only the right-side voice/mic button keeps its circular glass bubble in the header.
+        boolean bare = cand || (header && !voiceHeader);
         boolean honorAvailable = HonorGlass.available();
-        boolean bareHeader = !honorAvailable && inHeader(k) && wideHeaderKey(k);
-        TextView label = cand && honorAvailable ? firstText(k) : null;
-        String word = label != null && label.getText() != null ? label.getText().toString() : "";
-        float[] band = bareHeader ? null : ROW_CY.get(k);
+        float[] band = bare ? null : ROW_CY.get(k);
         // the row band (mapped into this key) is part of the look: a language switch that reuses a key
         // view at the same size but in a new row position re-measures its cap
-        String ksig = sig + ":" + k.getWidth() + "x" + k.getHeight() + ":" + honor + (bareHeader ? ":bare" : cand ? ":" + word : "")
+        String ksig = sig + ":" + k.getWidth() + "x" + k.getHeight() + ":" + honor
+                + (bare ? (wideHeader ? ":bareW" : cand ? ":bareC" : ":bareH") : voiceHeader ? ":voice" : "")
                 + (band != null ? ":r" + Math.round(band[0] - winTop(k)) + "/" + Math.round(band[1]) : "");
         Drawable background = k.getBackground();
         if (!honorAvailable) {
-            // Chip rows keep their transparent wrapper as the inner pills change.
             styleUniversalLabels(k, dark);
-            if (bareHeader && background instanceof Probe && ((Probe) background).isBare()) {
+            if (bare && background instanceof Probe && ((Probe) background).isBare()) {
+                if (wideHeader) shiftContent(k, 0f);
+                else if (header) shiftContent(k, headerDrop(dp));
                 styled.put(k, ksig);
                 return;
             }
         }
-        if (!honorAvailable && keyGlass && cand) {
-            KeyDrawable pill = background instanceof KeyDrawable ? (KeyDrawable) background : null;
-            if (!ksig.equals(styled.get(k)) || pill == null || pill.dark != dark || pill.dp != dp) {
-                stripBackgrounds(k);
-                styled.put(k, ksig);
-                k.setTag(TAG_CAP, null);
-                k.setTag(TAG_CAP_R, null);
-                k.setTag(TAG_WORD, null);
-                resetHints(k);
-                pill = new KeyDrawable(k, dark, dp);
-                k.setBackground(pill);
-            }
-            GlassCandidates.reconcileUniversal(k, pill);
-            return;
-        }
-        if (!honorAvailable && keyGlass && !bareHeader && background instanceof KeyDrawable
-                && ((KeyDrawable) background).matches(dark, dp, inHeader(k))) {
+        if (!honorAvailable && keyGlass && !bare && background instanceof KeyDrawable
+                && ((KeyDrawable) background).matches(dark, dp, voiceHeader)) {
             KeyDrawable cap = (KeyDrawable) background;
             if (!ksig.equals(styled.get(k))) {
                 styled.put(k, ksig);
@@ -230,42 +217,20 @@ final class GlassStyle {
         }
         styled.put(k, ksig);
         if (honorAvailable) { TextView mt0 = mainText(k); k.setTag(TAG_LBLOBJ, mt0 != null && mt0.getText() != null ? mt0.getText().toString() : null); }
-        if (bareHeader) stripKeyForeground(k);
+        if (wideHeader) stripKeyForeground(k);
         else stripBackgrounds(k);
-        if (!keyGlass || bareHeader) {
+        if (!keyGlass || bare) {
             if (honorAvailable) HonorGlass.clear(k);
-            else if (bareHeader) shiftContent(k, 0f);
             k.setTag(TAG_WORD, null);
             k.setTag(TAG_CAP_R, null);
             resetHints(k);
+            if (bare && header && !wideHeader) shiftContent(k, headerDrop(dp));
             k.setTag(TAG_CAP, null);
             k.setBackground(new Probe(k, null, dp));
             return;
         }
-        if (honor && cand) {
-            // a pill hugging the word, centred: wide single suggestions and long words included
-            if (word.trim().isEmpty()) {
-                HonorGlass.clear(k);
-                shiftContent(k, 0f);
-                k.setTag(TAG_CAP, null);
-                k.setBackground(new Probe(k, null, 0));
-                return;
-            }
-            candidatePill(k, label, word, dark, dp);
-            return;
-        }
-        if (honor && inHeader(k) && wideHeaderKey(k)) {
-            // a chip row inside a header key (clipboard "Screenshot", proactive chips): no round cap
-            // at one end; each chip inside gets its own glass pill (headerPills)
-            HonorGlass.clear(k);
-            k.setTag(TAG_CAP, null);
-            k.setTag(TAG_CAP_R, null);
-            shiftContent(k, 0f);
-            k.setBackground(new Probe(k, null, 0));
-            return;
-        }
-        if (honor && inHeader(k)) {
-            // toolbar icon keys (✨, mic, menu...): one round glass button, like the mic accent
+        if (honor && voiceHeader) {
+            // right-side voice / microphone button: circular glass bubble
             float d = Math.min(k.getWidth(), k.getHeight()) - 10 * dp;
             float drop = headerDrop(dp);
             RectF cap = new RectF((k.getWidth() - d) / 2f, (k.getHeight() - d) / 2f + drop, (k.getWidth() + d) / 2f, (k.getHeight() + d) / 2f + drop);
@@ -287,7 +252,7 @@ final class GlassStyle {
         } else {
             k.setTag(TAG_CAP_R, null);
             KeyDrawable kd = new KeyDrawable(k, dark, dp);
-            kd.round = inHeader(k);
+            kd.round = voiceHeader;
             if (kd.round) { kd.drop = headerDrop(dp); shiftContent(k, kd.drop); }
             kd.updateAccent(isAccentKey(k) || accentKeys.containsKey(k));
             k.setTag(TAG_CAP_INPUTS, GlassGeometry.capInputs(k));
