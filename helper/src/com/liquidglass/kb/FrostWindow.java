@@ -53,19 +53,47 @@ final class FrostWindow implements ViewTreeObserver.OnPreDrawListener, View.OnAt
         this.owner = owner;
     }
 
-    /** True when a FrostWindow for the same IME window is showing and covers {@code v} on screen. */
+    /** True when a FrostWindow for the same IME window is active and covers {@code v} on screen. */
     static boolean covers(View v) {
         FrostWindow f = activeRef != null ? activeRef.get() : null;
-        if (f == null || !f.showing() || f.decorView == null || !f.decorView.isAttachedToWindow()) return false;
+        if (f == null || f.failed || !f.watching) return false;
         if (f.host.getRootView() != v.getRootView()) return false;
-        int w = f.decorView.getWidth(), h = f.decorView.getHeight();
-        if (w <= 0 || h <= 0) return false;
-        int[] dp = new int[2], vp = new int[2];
-        f.decorView.getLocationOnScreen(dp);
-        v.getLocationOnScreen(vp);
-        return dp[0] <= vp[0] + 2 && dp[1] <= vp[1] + 2
-                && dp[0] + w >= vp[0] + v.getWidth() - 2
-                && dp[1] + h >= vp[1] + v.getHeight() - 2;
+        if (f.decorView != null && f.decorView.isAttachedToWindow()) {
+            int w = f.decorView.getWidth(), h = f.decorView.getHeight();
+            if (w > 0 && h > 0) {
+                int[] dp = new int[2], vp = new int[2];
+                f.decorView.getLocationOnScreen(dp);
+                v.getLocationOnScreen(vp);
+                return dp[0] <= vp[0] + 2 && dp[1] <= vp[1] + 2
+                        && dp[0] + w >= vp[0] + v.getWidth() - 2
+                        && dp[1] + h >= vp[1] + v.getHeight() - 2;
+            }
+        }
+        // While FrostWindow is queued to show on the first frame, avoid flashing opaque fallback frost
+        // on the docked nav strip; if show() fails or gets bottom-clamped, close()/onDecorPreDraw() invalidates it.
+        return f.docked && !f.bottomClamped;
+    }
+
+    private void invalidateNavStrips() {
+        View nav = GlassWindow.navFrame();
+        if (nav != null && nav.getRootView() == host.getRootView()) nav.invalidate();
+        TiltRim.tilt();
+    }
+
+    private int screenWidth() {
+        try {
+            WindowManager wm = host.getContext().getSystemService(WindowManager.class);
+            if (wm != null) return wm.getCurrentWindowMetrics().getBounds().width();
+        } catch (Throwable ignored) {}
+        return host.getResources().getDisplayMetrics().widthPixels;
+    }
+
+    private int screenHeight() {
+        try {
+            WindowManager wm = host.getContext().getSystemService(WindowManager.class);
+            if (wm != null) return wm.getCurrentWindowMetrics().getBounds().height();
+        } catch (Throwable ignored) {}
+        return host.getResources().getDisplayMetrics().heightPixels;
     }
 
     void request(Rect bounds, int radius, float corner, boolean docked) {
@@ -79,6 +107,7 @@ final class FrostWindow implements ViewTreeObserver.OnPreDrawListener, View.OnAt
         }
         if (!watching && !failed && host.isAttachedToWindow()) {
             watching = true;
+            activeRef = new WeakReference<>(this);
             host.addOnAttachStateChangeListener(this);
             host.getViewTreeObserver().addOnWindowVisibilityChangeListener(this);
             host.getViewTreeObserver().addOnPreDrawListener(this);
@@ -146,6 +175,7 @@ final class FrostWindow implements ViewTreeObserver.OnPreDrawListener, View.OnAt
             dialog.show();
             activeRef = new WeakReference<>(this);
             host.invalidate();
+            invalidateNavStrips();
         } catch (RuntimeException e) {
             L.d("bounded window blur unavailable: " + e);
             failed = true;
@@ -176,13 +206,29 @@ final class FrostWindow implements ViewTreeObserver.OnPreDrawListener, View.OnAt
     private boolean position(WindowManager.LayoutParams a) {
         host.getLocationInWindow(location);   // parent-window coords (no FLAG_LAYOUT_IN_SCREEN)
         host.getLocationOnScreen(hostScreen);
-        int x = location[0] + bounds.left + xBias;
+        int x;
+        int w;
         int y = location[1] + bounds.top + yBias;
-        int w = bounds.width();
-        int extraBottom = docked && !bottomClamped ? (int) Math.ceil(corner) : 0;
-        int h = bounds.height() + extraBottom;
+        int wantScreenTop = hostScreen[1] + bounds.top;
+        int h;
+        if (docked) {
+            // Docked: span full edge-to-edge width (0 to screen width, or full IME window if inset
+            // from a landscape cutout) and extend all the way down to the bottom edge of the screen
+            // plus corner px off-screen so bottom corners stay flush while top corners stay rounded.
+            int winOffsetX = hostScreen[0] - location[0];
+            x = xBias;
+            w = winOffsetX == 0 ? Math.max(bounds.width(), screenWidth())
+                    : Math.max(bounds.width(), host.getRootView().getWidth());
+            int dockedBottom = Math.max(hostScreen[1] + bounds.bottom, screenHeight());
+            int visibleH = Math.max(bounds.height(), dockedBottom - wantScreenTop);
+            int extraBottom = !bottomClamped ? (int) Math.ceil(corner) : 0;
+            h = visibleH + extraBottom;
+        } else {
+            x = location[0] + bounds.left + xBias;
+            w = bounds.width();
+            h = bounds.height();
+        }
         if (bottomClamped) {
-            int wantScreenTop = hostScreen[1] + bounds.top;
             int maxH = Math.max(1, maxScreenBottom - wantScreenTop);
             if (h > maxH) h = maxH;
         }
@@ -208,7 +254,8 @@ final class FrostWindow implements ViewTreeObserver.OnPreDrawListener, View.OnAt
         host.getLocationOnScreen(hostScreen);
         decorView.getLocationOnScreen(decorScreen);
 
-        int wantX = hostScreen[0] + bounds.left;
+        int winOffsetX = hostScreen[0] - location[0];
+        int wantX = docked ? winOffsetX : hostScreen[0] + bounds.left;
         int wantY = hostScreen[1] + bounds.top;
         int dx = wantX - decorScreen[0];
         int dy = wantY - decorScreen[1];
@@ -223,7 +270,6 @@ final class FrostWindow implements ViewTreeObserver.OnPreDrawListener, View.OnAt
         boolean changed = false;
 
         if (Math.abs(dx) > 1) {
-            int winOffsetX = hostScreen[0] - location[0];
             if (xBias == 0 && winOffsetX != 0 && Math.abs(dx - winOffsetX) <= 2) {
                 xBias = winOffsetX;
                 changed = true;
@@ -259,6 +305,7 @@ final class FrostWindow implements ViewTreeObserver.OnPreDrawListener, View.OnAt
         }
         if (changed && position(a)) {
             w.setAttributes(a);
+            invalidateNavStrips();
             if (preDrawCancels < 3) {
                 preDrawCancels++;
                 return false;
@@ -312,5 +359,6 @@ final class FrostWindow implements ViewTreeObserver.OnPreDrawListener, View.OnAt
         maxScreenBottom = Integer.MAX_VALUE;
         preDrawCancels = 0;
         if (activeRef != null && activeRef.get() == this) activeRef = null;
+        invalidateNavStrips();
     }
 }

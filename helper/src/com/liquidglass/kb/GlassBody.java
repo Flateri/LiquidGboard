@@ -20,10 +20,12 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
+import android.graphics.ComposeShader;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
+import android.graphics.PorterDuff;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
@@ -48,29 +50,53 @@ final class GlassBody {
     static void universalNavStrip(View root, boolean dark, float dp) {
         View decor = root.getRootView();
         if (decor == null || decor == root) return;
+        GlassWindow.clearNavBarBackground(decor);
         GlassWindow.navBarViews(root);
         int[] rl = new int[2];
         root.getLocationInWindow(rl);
         ArrayList<View> strips = new ArrayList<>();
         collectOutside(decor, root, rl[1] + root.getHeight(), strips);
         for (View v : strips) {
+            if (v.getId() == android.R.id.navigationBarBackground) continue;
             if (v.getClass().getName().endsWith("NavigationBarFrame")) continue;
             drawUniversalStrip(v, dark, dp);
         }
     }
 
+    /** True when the main keyboard's BodyDrawable already covers {@code v} (prevents double-tinting). */
+    static boolean overlapsBody(View v) {
+        View root = bodyRoot();
+        if (root == null || root == v || root.getRootView() != v.getRootView()) return false;
+        if (!(root.getBackground() instanceof BodyDrawable)) return false;
+        Rect s = slabRect(root);
+        if (s == null || s.isEmpty()) return false;
+        int[] rp = new int[2], vp = new int[2];
+        root.getLocationOnScreen(rp);
+        v.getLocationOnScreen(vp);
+        int bodyTop = rp[1] + s.top, bodyBottom = rp[1] + s.bottom;
+        int vTop = vp[1], vBottom = vp[1] + v.getHeight();
+        return vBottom > bodyTop + 2 && bodyBottom >= vBottom - 4 && bodyTop <= vTop + 2;
+    }
+
     static void drawUniversalStrip(View v, boolean dark, float dp) {
         Drawable bg = v.getBackground();
-        if (Floating.active()) {                           // floating: no glass strip (nor its rim) at the bottom
+        if (v.getId() == android.R.id.navigationBarBackground) {
+            if (bg instanceof BodyDrawable) ((BodyDrawable) bg).resetBlur();
+            if (bg != null) v.setBackground(null);
+            return;
+        }
+        if (Floating.active() || overlapsBody(v)) {        // floating or already covered by InputView's body: no duplicate layer
             if (bg instanceof BodyDrawable) { ((BodyDrawable) bg).resetBlur(); v.setBackground(null); }
             return;
         }
         BodyDrawable nav = bg instanceof BodyDrawable ? (BodyDrawable) bg : null;
         if (nav == null || nav.dark != dark) {
+            if (nav != null) nav.resetBlur();
             nav = new BodyDrawable(v, dark, dp);
             nav.flat = true;
             v.setBackground(nav);
         }
+        nav.setPanel(lastPanel);
         nav.setSlab(new Rect(0, 0, v.getWidth(), v.getHeight()));
     }
 
@@ -86,7 +112,15 @@ final class GlassBody {
             int screenH = root.getResources().getDisplayMetrics().heightPixels;
             android.view.WindowMetrics wm = root.getContext().getSystemService(android.view.WindowManager.class).getCurrentWindowMetrics();
             if (wm != null) screenH = wm.getBounds().height();
-            return p[1] + slab.bottom >= screenH - 4;
+            int bottom = p[1] + slab.bottom;
+            if (bottom >= screenH - 4) return true;
+            // On devices with a bottom navigation bar (e.g. HyperOS 3-button / gesture bar), InputView
+            // may end right above the nav-bar inset instead of overlapping it: still docked at bottom.
+            android.view.WindowInsets wi = root.getRootWindowInsets();
+            int navBottom = wi != null ? wi.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom : 0;
+            if (navBottom > 0 && bottom + navBottom >= screenH - 4) return true;
+            View nav = GlassWindow.navFrame();
+            return nav != null && nav.isShown() && nav.getHeight() > 0 && bottom + nav.getHeight() >= screenH - 4;
         } catch (Throwable t) {
             return false;
         }
@@ -552,34 +586,68 @@ final class GlassBody {
             float tintK = GlassTune.tint(host.getContext());
             float edgeK = GlassTune.edge(host.getContext());
             float frostK = GlassTune.frost(host.getContext());
-            int radiusPx = Math.round((flat ? 70 : 100) * frostK);
+            int radiusPx = Math.round(100 * frostK);
             boolean frostChanged = blurRadius != radiusPx;
             if (frostChanged) {
                 blurRadius = radiusPx;
                 resetBlur();
             }
-            boolean sameBounds = slab.left == r.left && slab.top == r.top && slab.right == r.right && slab.bottom == r.bottom;
+            int left = r.left, right = r.right;
+            if (docked && !flat && !r.isEmpty() && host.getWidth() > 0 && !Floating.active()) {
+                left = 0;
+                right = host.getWidth();
+            }
+            boolean sameBounds = slab.left == left && slab.top == r.top && slab.right == right && slab.bottom == r.bottom;
             if (sameBounds && !frostChanged && tintFactor == tintK && edgeFactor == edgeK) return;
-            slab.set(r);
+            slab.set(left, r.top, right, r.bottom);
             if (!flat && !slab.isEmpty() && host.getTag(TAG_POPUP_ROOT) == null) TiltRim.slab(host, slab);
-            if (!sameBounds) {
+            if (!sameBounds || (docked && !flat && topFade == null)) {
                 float radius = flat ? 0f : 26 * dp;
                 clip.rewind();
-                float low = docked ? 0f : radius;   // floating / one-handed: all four round, like Honor
+                float low = docked ? 0f : radius;   // docked: top-only corners; floating: all four round
                 clip.addRoundRect(slab, new float[]{radius, radius, radius, radius, low, low, low, low}, Path.Direction.CW);
                 edge.set(slab.left + 0.6f * dp, slab.top + 0.6f * dp, slab.right - 0.6f * dp,
                         docked ? slab.bottom + radius : slab.bottom - 0.6f * dp);
+                if (docked && !flat && !slab.isEmpty()) {
+                    float in = 0.6f * dp;
+                    float l = slab.left + in, t = slab.top + in, rt = slab.right - in;
+                    float rr = Math.max(0f, Math.min(radius - in, Math.min((rt - l) / 2f, slab.height())));
+                    topRim.rewind();
+                    topRim.moveTo(l, t + rr);
+                    arcRect.set(l, t, l + 2f * rr, t + 2f * rr);
+                    topRim.arcTo(arcRect, 180f, 90f, false);
+                    topRim.lineTo(rt - rr, t);
+                    arcRect.set(rt - 2f * rr, t, rt, t + 2f * rr);
+                    topRim.arcTo(arcRect, 270f, 90f, false);
+                    float fadeEnd = t + Math.max(1f, rr);
+                    topFade = new LinearGradient(0, t, 0, fadeEnd,
+                            new int[]{0xffffffff, 0xd0ffffff, 0x00ffffff},
+                            new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
+                } else {
+                    topFade = null;
+                }
             }
             if ((!sameBounds || frostChanged) && !slab.isEmpty()) updateFrost(frostK);
             if (slab.isEmpty()) resetBlur();
-            else if (windowBlur != null) windowBlur.request(r, radiusPx, flat ? 0f : 26 * dp, docked);
+            else if (windowBlur != null) {
+                slab.round(blurBounds);
+                windowBlur.request(blurBounds, radiusPx, flat ? 0f : 26 * dp, docked);
+            }
             tintFactor = tintK;
             edgeFactor = edgeK;
 
             float top = slab.top, bottom = slab.bottom;
             int base = scaleAlpha(dark ? 0x3a101217 : 0x55e9ecf2, tintK);
+            if (!flat && !docked && !slab.isEmpty()) {
+                float side = Math.min(12 * dp / slab.width(), 0.49f);
+                int falloff = scaleAlpha(dark ? 0x5910141c : 0x35253855, edgeK);
+                sides.setShader(new LinearGradient(slab.left, 0, slab.right, 0,
+                        new int[]{falloff, 0x0010141c, 0x0010141c, falloff},
+                        new float[]{0f, side, 1f - side, 1f}, Shader.TileMode.CLAMP));
+            }
             if (flat) {
-                tint.setColor(base);  // continue the slab's bottom tint
+                tint.setShader(null);
+                tint.setColor(base);  // continue the slab's bottom tint with no seam
             } else if (!slab.isEmpty()) {
                 tint.setShader(new LinearGradient(0, top, 0, bottom,
                         scaleAlpha(dark ? 0x261a1d24 : 0x40f6f7fb, tintK), base, Shader.TileMode.CLAMP));
@@ -590,11 +658,6 @@ final class GlassBody {
                         new int[]{scaleAlpha(dark ? 0x42ffffff : 0xb0ffffff, edgeK),
                                 scaleAlpha(dark ? 0x2210141c : 0x221f304f, edgeK), 0x0010141c},
                         new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
-                float side = Math.min(12 * dp / slab.width(), 0.49f);
-                int falloff = scaleAlpha(dark ? 0x5910141c : 0x35253855, edgeK);
-                sides.setShader(new LinearGradient(slab.left, 0, slab.right, 0,
-                        new int[]{falloff, 0x0010141c, 0x0010141c, falloff},
-                        new float[]{0f, side, 1f - side, 1f}, Shader.TileMode.CLAMP));
             }
             invalidateSelf();
         }
@@ -644,6 +707,9 @@ final class GlassBody {
 
         private void drawSlab(Canvas c) {
             if (slab.isEmpty()) return;
+            // If InputView's own BodyDrawable already spans this nav-bar strip, draw nothing here
+            // so the strip never double-tints or draws a seam on top of the main glass body.
+            if (flat && overlapsBody(host)) return;
             float r = flat ? 0f : 26 * dp;
             if (!blurTried) {
                 blurTried = true;
@@ -673,36 +739,46 @@ final class GlassBody {
                 if (!flat) c.drawPath(clip, frostSheen);
             }
             c.drawPath(clip, tint);
-            if (panel && !flat) {
+            if (panel) {
                 if (panelPaint == null) panelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
                 panelPaint.setColor(dark ? 0x2a101217 : 0x30ffffff);
                 c.drawPath(clip, panelPaint);
             }
-            TiltRim.register(this);
-            if (!flat && host.getTag(TAG_POPUP_ROOT) == null) TiltRim.slab(host, slab);   // follows a moved / floating keyboard
-            float width = rimLight.shade(rim, host, getBounds(), dark, edgeFactor > 0 ? edgeFactor : 1f, dp);
-            boolean ai = HonorGlass.aiEdgeColor != 0;
             if (flat) {
-                // the strip continues the slab's rim: down both sides and round the screen's bottom corners
-                float in = 0.6f * dp, R = Math.min(28 * dp, slab.height());
-                stripRim.rewind();
-                stripRim.moveTo(slab.left + in, slab.top);
-                stripRim.lineTo(slab.left + in, slab.bottom - R);
-                stripRim.quadTo(slab.left + in, slab.bottom - in, slab.left + R, slab.bottom - in);
-                stripRim.lineTo(slab.right - R, slab.bottom - in);
-                stripRim.quadTo(slab.right - in, slab.bottom - in, slab.right - in, slab.bottom - R);
-                stripRim.lineTo(slab.right - in, slab.top);
-                strokeRim(c, stripRim, null, 0f, width, ai);
+                // Docked bottom nav strip: edge-to-edge glass with no side/bottom rim or rounded bottom corners.
                 return;
             }
+            TiltRim.register(this);
+            if (host.getTag(TAG_POPUP_ROOT) == null) TiltRim.slab(host, slab);   // follows a moved / floating keyboard
+            float width = rimLight.shade(rim, host, getBounds(), dark, edgeFactor > 0 ? edgeFactor : 1f, dp);
+            boolean ai = HonorGlass.aiEdgeColor != 0;
             c.drawPath(clip, sheen);
-            c.drawPath(clip, sides);
+            if (!docked) c.drawPath(clip, sides);
             c.drawPath(clip, bevel);
-            strokeRim(c, null, edge, r, width, ai);
+            if (docked) {
+                // Docked: draw only the top edge and top rounded corners, fading cleanly into the screen sides.
+                Shader orig = rim.getShader();
+                if (topFade != null) {
+                    if (orig != null) {
+                        rim.setShader(new ComposeShader(orig, topFade, PorterDuff.Mode.DST_IN));
+                    } else {
+                        int col = rim.getColor();
+                        rim.setShader(new LinearGradient(0, slab.top, 0, slab.top + Math.max(1f, r),
+                                new int[]{col, (col & 0x00ffffff) | ((Math.round(Color.alpha(col) * 0.8f)) << 24), col & 0x00ffffff},
+                                new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+                    }
+                }
+                strokeRim(c, topRim, null, 0f, width, ai);
+                rim.setShader(orig);
+            } else {
+                strokeRim(c, null, edge, r, width, ai);
+            }
         }
 
         private final TiltRim rimLight = new TiltRim();
-        private final Path stripRim = new Path();
+        private final Path topRim = new Path();
+        private final RectF arcRect = new RectF();
+        private Shader topFade;
 
         /** The rim: a soft glow under a bright core while AI is on, else the tilt-lit edge. */
         private void strokeRim(Canvas c, Path path, RectF rect, float r, float width, boolean ai) {

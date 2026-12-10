@@ -44,6 +44,7 @@ final class GlassWindow {
      * and give the buttons the same colour as the key labels. Cheap: field reads unless changed.
      */
     static WeakReference<View> imeNavFrame;
+    private static WeakReference<View> imeNavBg;
 
     /** The IME's nav-button strip (hide-keyboard chevron), if seen. */
     static View navFrame() {
@@ -53,11 +54,43 @@ final class GlassWindow {
     private static final java.util.HashSet<String> navLogged = new java.util.HashSet<>();
 
     /**
+     * Android's DecorView paints the system navigation-bar color/scrim on a dedicated view
+     * (android.R.id.navigationBarBackground). On HyperOS it can stay solid black or add a contrast
+     * veil until focus changes; keep it cleared and transparent before every frame.
+     */
+    static void clearNavBarBackground(View decor) {
+        if (decor == null) return;
+        View bg = imeNavBg != null ? imeNavBg.get() : null;
+        if (bg == null || bg.getRootView() != decor) {
+            bg = decor.findViewById(android.R.id.navigationBarBackground);
+            if (bg == null) return;
+            imeNavBg = new WeakReference<>(bg);
+        }
+        Drawable d = bg.getBackground();
+        if (d != null) {
+            if (d instanceof BodyDrawable) ((BodyDrawable) d).resetBlur();
+            bg.setBackground(null);
+        }
+        if (bg.getForeground() != null) bg.setForeground(null);
+        boolean leaf = !(bg instanceof ViewGroup) || ((ViewGroup) bg).getChildCount() == 0;
+        if (leaf && bg.getAlpha() != 0f) bg.setAlpha(0f);
+    }
+
+    /** Glass turned off: let the system navigationBarBackground draw normally again. */
+    static void restoreNavBarBackground(View root) {
+        View decor = root != null ? root.getRootView() : null;
+        if (decor == null) return;
+        View bg = decor.findViewById(android.R.id.navigationBarBackground);
+        if (bg != null && bg.getAlpha() == 0f) bg.setAlpha(1f);
+    }
+
+    /**
      * Android's own IME navigation-bar frame (holds the hide-keyboard button) sits in the keyboard
      * window below Gboard's keys; the system / Gboard give it an opaque fill on show. Clear it, and
      * the fill of its children, so the glass behind shows through.
      */
     private static void clearImeNavFrame(View decor) {
+        clearNavBarBackground(decor);
         View f = imeNavFrame != null ? imeNavFrame.get() : null;
         if (f == null || f.getRootView() != decor) {
             f = findByClass(decor, "android.inputmethodservice.navigationbar.NavigationBarFrame");
@@ -192,6 +225,38 @@ final class GlassWindow {
 
     private static int navWrites;
     private static long navWritesAt;
+    private static int navBurst;
+    private static long navBurstAt;
+
+    /**
+     * Cheap per-frame / per-layout guard: clears any DecorView navigationBarBackground scrim and
+     * re-applies transparent nav-bar window attributes whenever Gboard or the OEM (e.g. HyperOS on
+     * initial open) resets them. Rate-limited only under a layout storm to avoid resize ping-pong.
+     */
+    static void enforceNavBar(View root) {
+        try {
+            Window w = imeWindow != null ? imeWindow.get() : null;
+            if (w == null || w.getDecorView() != root.getRootView()) {
+                navBar(root);
+                return;
+            }
+            View decor = w.getDecorView();
+            clearNavBarBackground(decor);
+            int flags = w.getAttributes().flags;
+            boolean dirty = (flags & WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS) == 0
+                    || (flags & WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION) != 0
+                    || w.getNavigationBarColor() != Color.TRANSPARENT
+                    || w.getNavigationBarDividerColor() != Color.TRANSPARENT
+                    || (android.os.Build.VERSION.SDK_INT >= 29 && w.isNavigationBarContrastEnforced());
+            if (dirty) {
+                long now = android.os.SystemClock.uptimeMillis();
+                if (now - navBurstAt > 500) { navBurstAt = now; navBurst = 0; }
+                if (++navBurst <= 12) navBar(root);
+            }
+        } catch (Throwable t) {
+            L.e("enforce nav bar", t);
+        }
+    }
 
     static void navBar(View root) {
         try {
@@ -212,7 +277,10 @@ final class GlassWindow {
             }
             clearImeNavFrame(w.getDecorView());
             if (root.getClass().getName().endsWith(".InputView")) killPaddingFill(root);
-            if ((w.getAttributes().flags & WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS) == 0)
+            int flags = w.getAttributes().flags;
+            if ((flags & WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION) != 0)
+                w.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+            if ((flags & WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS) == 0)
                 w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
             if (w.getNavigationBarColor() != Color.TRANSPARENT) {
                 w.setNavigationBarColor(Color.TRANSPARENT);
@@ -221,7 +289,9 @@ final class GlassWindow {
                 if (now - navWritesAt > 2000) { L.d("nav bar colour re-set x" + navWrites); navWrites = 0; navWritesAt = now; }
             }
             if (w.getNavigationBarDividerColor() != Color.TRANSPARENT) w.setNavigationBarDividerColor(Color.TRANSPARENT);
-            if (w.isNavigationBarContrastEnforced()) w.setNavigationBarContrastEnforced(false);
+            if (android.os.Build.VERSION.SDK_INT >= 29 && w.isNavigationBarContrastEnforced())
+                w.setNavigationBarContrastEnforced(false);
+            clearNavBarBackground(w.getDecorView());
             android.view.WindowInsetsController ic = w.getInsetsController();
             if (ic != null) {
                 int mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
@@ -303,9 +373,13 @@ final class GlassWindow {
                 L.d("ime window asked to extend under the navigation bar");
             } catch (Throwable t) { L.e("fit insets", t); }
             try {
+                w.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+                w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
                 w.setNavigationBarColor(Color.TRANSPARENT);
-                w.setNavigationBarContrastEnforced(false);
+                w.setNavigationBarDividerColor(Color.TRANSPARENT);
+                if (android.os.Build.VERSION.SDK_INT >= 29) w.setNavigationBarContrastEnforced(false);
                 w.getDecorView().setBackground(null);
+                clearNavBarBackground(w.getDecorView());
             } catch (Throwable t) { L.e("nav bar", t); }
             L.d("ime window translucent, crossWindowBlur=" + (android.os.Build.VERSION.SDK_INT >= 31
                     && ((WindowManager) ims.getSystemService(Context.WINDOW_SERVICE)).isCrossWindowBlurEnabled()));

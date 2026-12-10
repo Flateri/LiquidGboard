@@ -156,7 +156,9 @@ public final class Glass {
                             GlassWindow.resetSurfaceBlur(root.getRootView());
                         }
                         if (root.getTag(TAG_POPUP_ROOT) == null && Prefs.b(root.getContext(), Prefs.GLASS_ON)) {
-                            navBar(root);                                   // window bar colour: once per show
+                            navBar(root);                                   // window bar colour: immediately on show
+                            root.postDelayed(refreshNav, 50);
+                            root.postDelayed(refreshNav, 160);
                             root.postDelayed(refreshNav, 300);
                         }
                         if (root.getTag(TAG_POPUP_ROOT) == null) Chips.attach(root);
@@ -181,6 +183,16 @@ public final class Glass {
                         return true;
                     }
                 };
+                ViewTreeObserver.OnWindowFocusChangeListener windowFocus = new ViewTreeObserver.OnWindowFocusChangeListener() {
+                    @Override public void onWindowFocusChanged(boolean hasFocus) {
+                        try {
+                            if (root.getTag(TAG_POPUP_ROOT) == null && root.getWindowVisibility() == View.VISIBLE
+                                    && Prefs.b(root.getContext(), Prefs.GLASS_ON)) {
+                                navBar(root);
+                            }
+                        } catch (Throwable t) { L.e("window focus", t); }
+                    }
+                };
                 ViewTreeObserver.OnGlobalLayoutListener layout = new ViewTreeObserver.OnGlobalLayoutListener() {
                     @Override public void onGlobalLayout() {
                         // Freshly inflated keys (letters <-> ?123 <-> emoji, new header chips) would
@@ -189,6 +201,7 @@ public final class Glass {
                         try {
                             if (root.getWindowVisibility() != View.VISIBLE || !Prefs.b(root.getContext(), Prefs.GLASS_ON)) return;
                             if (FloatHost.retired(root)) return;            // the IME window root taken for a popup: off for good
+                            if (root.getTag(TAG_POPUP_ROOT) == null) GlassWindow.enforceNavBar(root);
                             long now = android.os.SystemClock.uptimeMillis();
                             // loop breaker: a pass that itself causes a layout (Gboard's resize
                             // overlay re-laid out every frame = the overlay jumped) backs off
@@ -225,15 +238,21 @@ public final class Glass {
                     @Override public void onViewAttachedToWindow(View v) {
                         observer = v.getViewTreeObserver();
                         observer.addOnWindowVisibilityChangeListener(visibility);
+                        observer.addOnWindowFocusChangeListener(windowFocus);
                         observer.addOnPreDrawListener(draw);
                         observer.addOnGlobalLayoutListener(layout);
                         if (!HonorGlass.available()) UniversalSurface.watch(v);
+                        if (v.getTag(TAG_POPUP_ROOT) == null && Prefs.b(v.getContext(), Prefs.GLASS_ON)) {
+                            makeWindowTranslucent(v);
+                            navBar(v);
+                        }
                         v.post(restyle);
                     }
 
                     @Override public void onViewDetachedFromWindow(View v) {
                         if (observer != null && observer.isAlive()) {
                             observer.removeOnWindowVisibilityChangeListener(visibility);
+                            observer.removeOnWindowFocusChangeListener(windowFocus);
                             observer.removeOnPreDrawListener(draw);
                             observer.removeOnGlobalLayoutListener(layout);
                         }
@@ -332,12 +351,12 @@ public final class Glass {
             // nav frame glass); the window colour is set on show only.
             Window nw = imeWindow != null ? imeWindow.get() : null;
             long nb = android.os.SystemClock.uptimeMillis();
+            GlassWindow.enforceNavBar(root);
             if (nw == null || nb - navBarAt > 1000) { navBarAt = nb; navBarViews(root); }
             else {
                 // Gboard re-paints the bottom on layout changes: catch it before this frame draws
                 View nf = imeNavFrame != null ? imeNavFrame.get() : null;
-                if (HonorGlass.available() && nw.getNavigationBarColor() != Color.TRANSPARENT) navBar(root);
-                else if (nf != null && nf.getBackground() != null && !(nf.getBackground() instanceof BodyDrawable)) navBarViews(root);
+                if (nf != null && nf.getBackground() != null && !(nf.getBackground() instanceof BodyDrawable)) navBarViews(root);
             }
         }
         if (root.getTag(TAG_POPUP_ROOT) == null) {
@@ -697,6 +716,7 @@ public final class Glass {
             if (HonorGlass.available()) recolor(root);
             else GlassLabels.paintUniversal(root, 0);
             restorePaddingFill(root);
+            GlassWindow.restoreNavBarBackground(root);
             Object ks = root.getTag(TAG_KEYS);
             if (ks instanceof ArrayList) for (Object k : (ArrayList<?>) ks) if (k instanceof View) {
                 resetHints((View) k);
@@ -852,7 +872,6 @@ public final class Glass {
                 root.setBackground(null);
             }
         } else {
-            try { universalNavStrip(root, dark, dp); } catch (Throwable t) { L.e("nav strip", t); }
             Drawable bg = root.getBackground();
             BodyDrawable body = bg instanceof BodyDrawable ? (BodyDrawable) bg : null;
             if (root.getTag(TAG_POPUP_ROOT) != null && root.getWidth() * (long) root.getHeight()
@@ -877,6 +896,7 @@ public final class Glass {
             GlassBody.markBody(root, slab);
             if (floating) SlabClip.off(root);                         // a clip would lag a dragged keyboard
             else SlabClip.update(root, slab, 26 * dp, docked);
+            try { universalNavStrip(root, dark, dp); } catch (Throwable t) { L.e("nav strip", t); }
             }
             reveal(root);
         }
