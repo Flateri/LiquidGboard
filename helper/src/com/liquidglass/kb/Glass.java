@@ -763,6 +763,14 @@ public final class Glass {
             ((ViewGroup) root).offsetDescendantRectToMyCoords(holder, hr);
             content.union(hr);
         }
+        View hdrView = findById(root, "keyboard_header_view_holder");
+        if (hdrView != null && hdrView.getVisibility() == View.VISIBLE && hdrView.getHeight() > 0
+                && hdrView.getHeight() < screenH * 0.25f) {
+            Rect hr = new Rect();
+            hdrView.getDrawingRect(hr);
+            ((ViewGroup) root).offsetDescendantRectToMyCoords(hdrView, hr);
+            if (hr.top >= 0 && root.getHeight() - hr.top < screenH * 0.8f) content.union(hr);
+        }
         if (!content.isEmpty() && root.getHeight() - content.top > screenH * 0.8f && holder != null) {
             // a stray key far up (hidden placeholder): trust the holder only
             Rect hr = new Rect();
@@ -841,6 +849,7 @@ public final class Glass {
                 }
                 root.setTag(TAG_SIG + 1, new Rect(slab));
                 if (root.getTag(TAG_POPUP_ROOT) == null) {
+                    Chips.reposition(root);
                     // floating: no clip (it would lag a dragged keyboard by a frame and cut it off)
                     if (floating) SlabClip.off(root);
                     else SlabClip.update(root, slab, 28 * dp, dockedAtBottom(root, slab));
@@ -887,6 +896,7 @@ public final class Glass {
             body.setDocked(docked);
             body.setSlab(slab);
             GlassBody.markBody(root, slab);
+            Chips.reposition(root);
             if (floating) SlabClip.off(root);                         // a clip would lag a dragged keyboard
             else SlabClip.update(root, slab, 26 * dp, docked);
             try { universalNavStrip(root, dark, dp); } catch (Throwable t) { L.e("nav strip", t); }

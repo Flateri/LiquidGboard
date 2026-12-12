@@ -140,14 +140,14 @@ public final class Prefs {
 
     static int defInt(String k) {
         switch (k) {
-            case REFRACTION: return 30;   // Honor preset 0.3
-            case THICKNESS: return 58;    // between small (0.54) and large (0.62) widget presets
-            case DEPTH: return 53;
-            case DISPERSION: return 15;
-            case FROST: return 40;
-            case TINT: return 45;
-            case EDGE: return 70;
-            case JELLY: return 60;
+            case REFRACTION: return 0;
+            case THICKNESS: return 15;
+            case DEPTH: return 30;
+            case DISPERSION: return 0;
+            case FROST: return 47;
+            case TINT: return 40;
+            case EDGE: return 33;
+            case JELLY: return 35;
             case STRENGTH: return 70;
             case STYLE: return 0;
             case AI_BACKEND: return 0;
@@ -157,7 +157,9 @@ public final class Prefs {
 
     static boolean defBool(String k) {
         if (AI_ALL_LANGS.equals(k) || SPLIT.equals(k) || UNIVERSAL.equals(k) || HIDE_SPACE_LABEL.equals(k)
-                || LONG_EDIT_FIRST.equals(k)) return false;
+                || LONG_EDIT_FIRST.equals(k)
+                || HAPTICS_ON.equals(k) || HAPTIC_RELEASE.equals(k)
+                || HAPTIC_SPACE.equals(k) || HAPTIC_DELETE.equals(k) || HAPTIC_ENTER.equals(k)) return false;
         return true;
     }
 }

@@ -395,6 +395,93 @@ final class GlassHeader {
         if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) shapeOf(((ViewGroup) v).getChildAt(i), b, depth + 1);
     }
 
+    private static final int TAG_CHIP_SHIFT = 0x6c6b005e;
+
+    /** True when {@code v} sits inside the expression header's middle category / search-query container. */
+    private static boolean inExpressionMiddle(View v) {
+        for (Object p = v.getParent(); p instanceof View; p = ((View) p).getParent()) {
+            String vid = idName((View) p);
+            if ("keyboard_expression_header_middle_element_container".equals(vid) || "id_0x7f0b02a9".equals(vid)) return true;
+            if (((View) p).getTag(TAG_DONE) != null) return false;
+        }
+        return false;
+    }
+
+    /**
+     * Vertically center header suggestion/clipboard chips inside {@code keyboard_header_view_holder}
+     * with top clearance below the slab's rounded top edge so neither icon nor text clips.
+     */
+    private static void centerHeaderChip(View v, float dp) {
+        if (v == null || EmojiSearch.is(v) || v.getHeight() <= 0) return;
+        View hdr = headerView();
+        if (hdr == null || hdr.getHeight() <= 0) return;
+        float topInHdr = 0f;
+        boolean inHdr = false;
+        for (View cur = v; cur != null; ) {
+            if (cur == hdr) { inHdr = true; break; }
+            topInHdr += cur.getTop();
+            if (cur != v) topInHdr += cur.getTranslationY();
+            Object p = cur.getParent();
+            cur = p instanceof View ? (View) p : null;
+        }
+        if (!inHdr) return;
+        int hdrH = hdr.getHeight();
+        int vH = v.getHeight();
+        float minTop = Math.min(5f * dp, Math.max(0f, (hdrH - vH) / 2f));
+        float desiredTop = (hdrH - vH) / 2f + headerDrop(dp) * 0.5f;
+        float maxTop = Math.max(0f, hdrH - vH - 1f * dp);
+        float clampedTop = Math.max(minTop, Math.min(desiredTop, maxTop));
+        float dy = clampedTop - topInHdr;
+        float parentSlackDown = v.getParent() instanceof View
+                ? Math.max(0f, ((View) v.getParent()).getHeight() - v.getBottom()) : 0f;
+        float parentSlackUp = Math.max(0f, v.getTop());
+        float shift = Math.max(-parentSlackUp, Math.min(parentSlackDown, dy));
+        if (shift > 0.5f) {
+            if (Math.abs(v.getTranslationY() - shift) > 0.5f) v.setTranslationY(shift);
+            v.setTag(TAG_CHIP_SHIFT, Boolean.TRUE);
+        } else if (v.getTag(TAG_CHIP_SHIFT) != null) {
+            if (Math.abs(v.getTranslationY()) > 0.5f) v.setTranslationY(0f);
+            v.setTag(TAG_CHIP_SHIFT, null);
+        }
+        // If the chip fills its parent and sits near the top of the header, center its inner leaves.
+        if (parentSlackDown < 1f * dp && topInHdr + Math.max(0f, shift) < 4.5f * dp && v instanceof ViewGroup) {
+            RectF raw = new RectF();
+            rawLeafUnion((ViewGroup) v, 0f, 0f, raw, 0);
+            if (!raw.isEmpty()) {
+                float needTop = 4.5f * dp - (topInHdr + Math.max(0f, shift));
+                float wantChildDy = Math.max(needTop - raw.top, (vH - raw.height()) / 2f - raw.top);
+                float maxChildDy = Math.max(0f, vH - raw.bottom - 2f * dp);
+                float childDy = Math.max(0f, Math.min(wantChildDy, maxChildDy));
+                if (childDy > 0.5f) shiftContent(v, childDy);
+            }
+        }
+    }
+
+    /** Untranslated leaf bounds inside {@code g}, used to compute idempotent child centering. */
+    private static void rawLeafUnion(ViewGroup g, float ox, float oy, RectF u, int depth) {
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View ch = g.getChildAt(i);
+            if (ch.getVisibility() != View.VISIBLE || ch.getWidth() == 0 || ch.getHeight() == 0 || ch.getAlpha() < 0.05f) continue;
+            float l = ch.getLeft() + ox, t = ch.getTop() + oy;
+            boolean leaf = ch instanceof TextView || ch instanceof android.widget.ImageView || ch.getClass().getName().endsWith("CardView")
+                    || !(ch instanceof ViewGroup) || ((ViewGroup) ch).getChildCount() == 0 || depth > 6;
+            if (leaf) {
+                if (ch instanceof TextView) {
+                    TextView tv = (TextView) ch;
+                    CharSequence tx = tv.getText();
+                    if (tx == null || tx.length() == 0) tx = tv.getHint();
+                    if (tx == null || tx.length() == 0) continue;
+                }
+                if (!(ch instanceof TextView) && !(ch instanceof android.widget.ImageView) && !ch.getClass().getName().endsWith("CardView")
+                        && ch.getBackground() == null && ch.getForeground() == null) continue;
+                RectF b = new RectF(l, t, l + ch.getWidth(), t + ch.getHeight());
+                if (u.isEmpty()) u.set(b); else u.union(b);
+            } else {
+                rawLeafUnion((ViewGroup) ch, l, t, u, depth + 1);
+            }
+        }
+    }
+
     private static void headerPills(View v, int rootW, boolean dark, float dp, boolean insideGlass) {
         if (v.getVisibility() != View.VISIBLE || v.getWidth() == 0 || v.getHeight() == 0) return;
         String cls = v.getClass().getName();
@@ -403,7 +490,14 @@ final class GlassHeader {
         Drawable bg = v.getBackground();
         boolean softKey = cls.endsWith("SoftKeyView");
         boolean chipRow = softKey && wideHeaderKey(v);
-        if (chipRow) {
+        boolean searchBox = EmojiSearch.is(v);
+        boolean exprTextChip = !HonorGlass.available() && !searchBox && inExpressionMiddle(v) && Slider.isTextOrWideItem(v);
+        if (exprTextChip) {
+            // GIF text category tabs ("Abraços", "Tá bom") and active GIF search query text: no bubble behind/over text.
+            if (bg != null && !(bg instanceof Probe)) v.setBackground(null);
+            pillDone.remove(v);
+            insideGlass = true;
+        } else if (chipRow) {
             // container of chips: its own paint goes, the chips inside become glass pills
             if (bg != null && !(bg instanceof Probe) && !(bg instanceof KeyDrawable)) v.setBackground(null);
         } else if (bg instanceof Probe && (v.getTag(TAG_CAP) != null || !softKey) || bg instanceof KeyDrawable || accentKeys.containsKey(v) || softKey) {
@@ -415,6 +509,7 @@ final class GlassHeader {
             if (loggedFills.size() < 60 && loggedFills.add(desc)) L.d("header pill " + desc + (insideGlass ? " (paint dropped)" : " -> glass"));
             v.setBackground(null);
             if (!insideGlass && HonorGlass.available()) {
+                centerHeaderChip(v, dp);
                 RectF r = pillShape(v, dp);
                 HonorGlass.apply(v, HonorGlass.Kind.KEY, r, r.height() / 2f, dark, 0, 0, -1);
                 v.setTag(TAG_CAP, r);
@@ -423,21 +518,28 @@ final class GlassHeader {
                 pillDone.put(v, v.getWidth() + "x" + v.getHeight() + dark + generation + r.toShortString());
                 insideGlass = true;
             } else if (!insideGlass) {
-                v.setBackground(KeyDrawable.pill(v, dark, dp, pillShape(v, dp)));
+                centerHeaderChip(v, dp);
+                float rad = searchBox ? 15f * dp : -1f;
+                v.setBackground(KeyDrawable.pill(v, dark, dp, pillShape(v, dp), rad));
                 pillDone.put(v, "");
                 paintChip(v, GlassLabels.universalColor(dark));
-                if (EmojiSearch.is(v)) EmojiSearch.follow(v);
+                if (searchBox) EmojiSearch.follow(v);
                 insideGlass = true;
             }
         }
         if (!HonorGlass.available() && bg instanceof KeyDrawable && pillDone.containsKey(v)) {
+            centerHeaderChip(v, dp);
             KeyDrawable pill = (KeyDrawable) bg;
+            float rad = searchBox ? 15f * dp : -1f;
             if (pill.dark != dark || pill.dp != dp) {
-                v.setBackground(KeyDrawable.pill(v, dark, dp, pillShape(v, dp)));
+                v.setBackground(KeyDrawable.pill(v, dark, dp, pillShape(v, dp), rad));
                 paintChip(v, GlassLabels.universalColor(dark));
-            } else rehugPill(v, dark, dp);
+            } else {
+                pill.setPill(pillShape(v, dp), rad);
+            }
         }
         if (bg instanceof Probe && pillDone.containsKey(v)) {
+            centerHeaderChip(v, dp);
             rehugPill(v, dark, dp);
             if (EmojiSearch.is(v)) EmojiSearch.follow(v);          // Gboard animates its width between passes
         }
@@ -521,14 +623,32 @@ final class GlassHeader {
         }
     }
 
+    private static final int TAG_FIELD_PAD = 0x6c6b005d;
+
     private static void glassUniversalPill(View v, boolean dark, float dp) {
-        if (v.getClass().getName().endsWith("TranslateLanguageBar")) {
+        String cls = v.getClass().getName();
+        if (cls.endsWith("TranslateLanguageBar") || cls.endsWith("ExpressionSearchBar")) {
             if (v.getBackground() != null) v.setBackground(null);
             return;
         }
         boolean field = v.getTag(TAG_DONE + 13) != null;
-        RectF shape = field ? new RectF(2 * dp, 3 * dp, v.getWidth() - 2 * dp, v.getHeight() - 3 * dp)
+        if (field && v.getTag(TAG_FIELD_PAD) == null) {
+            v.setTag(TAG_FIELD_PAD, Boolean.TRUE);
+            int padV = Math.round(9f * dp);
+            int padH = Math.round(14f * dp);
+            int pt = Math.max(v.getPaddingTop(), padV);
+            int pb = Math.max(v.getPaddingBottom(), padV);
+            int pl = Math.max(v.getPaddingLeft(), padH);
+            int pr = Math.max(v.getPaddingRight(), padH);
+            if (pt != v.getPaddingTop() || pb != v.getPaddingBottom() || pl != v.getPaddingLeft() || pr != v.getPaddingRight()) {
+                v.setPadding(pl, pt, pr, pb);
+            }
+            int minH = Math.round(42f * dp);
+            if (v.getMinimumHeight() < minH) v.setMinimumHeight(minH);
+        }
+        RectF shape = field ? new RectF(1.5f * dp, 0.5f * dp, v.getWidth() - 1.5f * dp, v.getHeight() - 0.5f * dp)
                 : new RectF(0, v.getHeight() * 0.12f, v.getWidth(), v.getHeight() * 0.88f);
+        float cornerRadius = field ? 15f * dp : -1f;
         Drawable background = v.getBackground();
         KeyDrawable pill = background instanceof KeyDrawable ? (KeyDrawable) background : null;
         if (field) {
@@ -540,8 +660,8 @@ final class GlassHeader {
             }
         }
         if (!field && pill != null && pillDone.containsKey(v)) shape = pillShape(v, dp);
-        if (pill != null && pill.dark == dark && pill.dp == dp) pill.setPill(shape);
-        else v.setBackground(KeyDrawable.pill(v, dark, dp, shape));
+        if (pill != null && pill.dark == dark && pill.dp == dp) pill.setPill(shape, cornerRadius);
+        else v.setBackground(KeyDrawable.pill(v, dark, dp, shape, cornerRadius));
     }
 
     static boolean isSideFrame(View v) {
@@ -831,6 +951,18 @@ final class GlassHeader {
             // dragged the ring sideways with it (Translate box). Pin it to the field itself.
             int saved = c.save();
             c.translate(host.getScrollX(), host.getScrollY());
+            if (!HonorGlass.available()) {
+                // Non-Honor fallback: clean, static subtle neutral glass outline (no RGB rainbow).
+                r.set(b.left + 1.5f * dp, b.top + 0.5f * dp, b.right - 1.5f * dp, b.bottom - 0.5f * dp);
+                r.inset(0.5f * dp, 0.5f * dp);
+                float rad = Math.min(15f * dp, Math.min(r.width(), r.height()) / 2f);
+                p.setShader(null);
+                p.setColor(dark(host.getContext()) ? 0x38ffffff : 0x28000000);
+                p.setStrokeWidth(1.0f * dp);
+                c.drawRoundRect(r, rad, rad, p);
+                c.restoreToCount(saved);
+                return;
+            }
             r.set(b.left + 2 * dp, b.top + 3 * dp, b.right - 2 * dp, b.bottom - 3 * dp);
             r.inset(1.2f * dp, 1.2f * dp);
             float cx = r.centerX(), cy = r.centerY();

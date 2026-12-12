@@ -144,10 +144,15 @@ final class GlassCaps {
         boolean noBlur;
         float panelRadius;
         private RectF pill;
+        private float pillRadius = -1f;
 
         static KeyDrawable pill(View view, boolean dark, float dp, RectF shape) {
+            return pill(view, dark, dp, shape, -1f);
+        }
+
+        static KeyDrawable pill(View view, boolean dark, float dp, RectF shape, float cornerRadius) {
             KeyDrawable drawable = new KeyDrawable(view, dark, dp);
-            drawable.setPill(shape);
+            drawable.setPill(shape, cornerRadius);
             return drawable;
         }
 
@@ -166,7 +171,12 @@ final class GlassCaps {
         }
 
         void setPill(RectF shape) {
-            if (shape.equals(pill)) return;
+            setPill(shape, pillRadius);
+        }
+
+        void setPill(RectF shape, float cornerRadius) {
+            if (shape.equals(pill) && pillRadius == cornerRadius) return;
+            pillRadius = cornerRadius;
             if (pill == null) pill = new RectF(shape);
             else pill.set(shape);
             refreshCap();
@@ -218,7 +228,13 @@ final class GlassCaps {
             o.setAlpha(0f);
         }
 
-        float capRadius() { return pill != null ? Math.min(cap.width(), cap.height()) / 2f : round ? cap.height() / 2f : GlassStyle.capRadius(cap, dp); }
+        float capRadius() {
+            if (pill != null) {
+                float half = Math.min(cap.width(), cap.height()) / 2f;
+                return pillRadius >= 0f ? Math.min(pillRadius, half) : half;
+            }
+            return round ? cap.height() / 2f : GlassStyle.capRadius(cap, dp);
+        }
 
         boolean matches(boolean dark, float dp, boolean round) {
             return this.dark == dark && this.dp == dp && this.round == round && !panel && pill == null;
@@ -283,7 +299,8 @@ final class GlassCaps {
             outerEdge.set(cap);
             outerEdge.inset(0.5f * dp, 0.5f * dp);
             fill.setShader(new LinearGradient(0, cap.top, 0, cap.bottom,
-                    white(dark ? 54 : 140, tint), white(dark ? 36 : 89, tint), Shader.TileMode.CLAMP));
+                    dark ? tintColor(0x545a66, 107, tint) : white(140, tint),
+                    dark ? tintColor(0x545a66, 87, tint) : white(89, tint), Shader.TileMode.CLAMP));
             // Rim lit from the top-left, fading to a faint edge bottom-right: reads as a curved edge
             rim.setShader(new LinearGradient(cap.left, cap.top, cap.right, cap.bottom,
                     new int[]{white(dark ? 155 : 255, edge), white(dark ? 34 : 102, edge), white(dark ? 74 : 179, edge)},
@@ -300,7 +317,11 @@ final class GlassCaps {
         }
 
         private static int white(int alpha, float factor) {
-            return (Math.min(255, Math.round(alpha * factor)) << 24) | 0x00ffffff;
+            return tintColor(0x00ffffff, alpha, factor);
+        }
+
+        private static int tintColor(int rgb, int alpha, float factor) {
+            return (Math.min(255, Math.round(alpha * factor)) << 24) | (rgb & 0x00ffffff);
         }
 
         private android.graphics.RuntimeShader shader;
@@ -446,7 +467,7 @@ final class GlassCaps {
 
         private void animate(final boolean down) {
             if (Goo.owns(key)) return; // the finger-tracked spring owns scale: never fight it
-            float amount = Prefs.i(key.getContext(), Prefs.JELLY) / (float) Prefs.defInt(Prefs.JELLY);
+            float amount = Prefs.i(key.getContext(), Prefs.JELLY) / 60f;
             if (amount == 0f) return;
             if (anim != null) anim.cancel();
             anim = ValueAnimator.ofFloat(press, down ? 1f : 0f);

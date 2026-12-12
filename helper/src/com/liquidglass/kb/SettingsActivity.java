@@ -19,7 +19,6 @@ import android.os.Bundle;
 import android.os.SystemClock;
 import android.text.InputType;
 import android.view.Gravity;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -170,18 +169,6 @@ public class SettingsActivity extends Activity {
         toggle(ty, Prefs.SMART_CLIP, "Smart clipboard chips", "Copied codes, numbers and links float up as a glass chip to paste");
         addCard(ty);
 
-        section("Haptics");
-        LinearLayout h = glassCard();
-        toggle(h, Prefs.HAPTICS_ON, "Honor haptics", "MagicOS's haptic engine. Needs Gboard's own vibration on; strength follows Settings › Sounds & vibration");
-        slider(h, Prefs.STRENGTH, "Strength", null);
-        styles(h);
-        toggle(h, Prefs.HAPTIC_RELEASE, "Release click", "A lighter click when your finger lifts");
-        toggle(h, Prefs.HAPTIC_SPACE, "Space bar", null);
-        toggle(h, Prefs.HAPTIC_DELETE, "Delete", null);
-        toggle(h, Prefs.HAPTIC_ENTER, "Enter", null);
-        tests(h);
-        addCard(h);
-
         section("Gboard features");
         LinearLayout hf = glassCard();
         toggle(hf, Prefs.GRAMMAR, "Grammar check", "Underlines grammar mistakes as you type, with suggestions");
@@ -235,7 +222,7 @@ public class SettingsActivity extends Activity {
         vlp.leftMargin = (int) (8 * dp);
         titleRow.addView(ver, vlp);
         names.addView(titleRow);
-        names.addView(label("Liquid glass and Honor haptics for Gboard", 14, sub, false));
+        names.addView(label("Liquid glass for Gboard", 14, sub, false));
         row.addView(names, new LinearLayout.LayoutParams(0, WRAP, 1f));
         list.addView(row);
 
@@ -837,80 +824,16 @@ public class SettingsActivity extends Activity {
             @Override public void onProgressChanged(SeekBar b, int p, boolean user) {
                 val.setText(String.valueOf(p));
                 if (!user) return;
-                boolean preview = key.equals(Prefs.STRENGTH) && p % 10 == 0;
-                if (!dragging || preview) sp.edit().putInt(key, p).apply();
-                if (preview) {
-                    Haptics.preview(SettingsActivity.this, "key");
-                }
+                if (!dragging) sp.edit().putInt(key, p).apply();
             }
             @Override public void onStartTrackingTouch(SeekBar b) { dragging = true; }
             @Override public void onStopTrackingTouch(SeekBar b) {
                 dragging = false;
                 sp.edit().putInt(key, b.getProgress()).apply();
-                if (key.equals(Prefs.STRENGTH)) Haptics.preview(SettingsActivity.this, "key");
             }
         });
         box.addView(s);
         parent.addView(box);
-    }
-
-    /** The five Honor haptic "Feel" presets; each writes Prefs.STYLE 0..4. */
-    private void styles(LinearLayout parent) {
-        divider(parent);
-        parent.addView(padded(label("Feel", 16, fg, false)));
-        final String[] names = {"Honor", "Crisp", "Soft", "Deep", "Light"};
-        final LinearLayout row = new LinearLayout(this);
-        row.setPadding(0, (int) (4 * dp), 0, (int) (10 * dp));
-        final Button[] bs = new Button[names.length];
-        for (int i = 0; i < names.length; i++) {
-            final int idx = i;
-            Button b = pillButton(names[i]);
-            b.setOnClickListener(v -> {
-                sp.edit().putInt(Prefs.STYLE, idx).apply();
-                paintStyles(bs, idx);
-                Haptics.preview(this, "key");
-                v.postDelayed(() -> Haptics.preview(this, "out"), 110);
-            });
-            bs[i] = b;
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, (int) (44 * dp), 1f);
-            lp.setMargins((int) (3 * dp), 0, (int) (3 * dp), 0);
-            row.addView(b, lp);
-        }
-        paintStyles(bs, sp.getInt(Prefs.STYLE, 0));
-        parent.addView(row);
-    }
-
-    private void paintStyles(Button[] bs, int sel) {
-        for (int i = 0; i < bs.length; i++) {
-            bs[i].setBackground(pill(i == sel ? accent : fill));
-            bs[i].setTextColor(i == sel ? Color.WHITE : fg);
-        }
-    }
-
-    /** Test pads: "press" on touch down, "out" on lift when the release click is enabled. */
-    private void tests(LinearLayout parent) {
-        divider(parent);
-        parent.addView(padded(label("Test", 16, fg, false)));
-        LinearLayout row = new LinearLayout(this);
-        row.setPadding(0, (int) (4 * dp), 0, (int) (12 * dp));
-        String[][] t = {{"Key", "key"}, {"Space", "space"}, {"Delete", "delete"}, {"Enter", "enter"}};
-        for (String[] x : t) {
-            Button b = pillButton(x[0]);
-            b.setBackground(pill(fill));
-            b.setTextColor(fg);
-            final String which = x[1];
-            // in on touch down, out on lift: the same two-stage click as the keyboard
-            b.setOnTouchListener((v, ev) -> {
-                if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) Haptics.preview(this, which);
-                else if (ev.getActionMasked() == MotionEvent.ACTION_UP && Prefs.b(this, Prefs.HAPTIC_RELEASE))
-                    Haptics.preview(this, "out");
-                return false;
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, (int) (44 * dp), 1f);
-            lp.setMargins((int) (3 * dp), 0, (int) (3 * dp), 0);
-            row.addView(b, lp);
-        }
-        parent.addView(row);
     }
 
     private Button pillButton(String s) {

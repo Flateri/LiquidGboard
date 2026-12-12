@@ -7,6 +7,7 @@ import android.view.Choreographer;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
+import android.widget.TextView;
 
 import java.util.WeakHashMap;
 import java.util.IdentityHashMap;
@@ -60,6 +61,29 @@ final class Slider {
             }
         });
         s.check();
+    }
+
+    /** True for text tabs (e.g. GIF categories) or wide search-query bars that must never get a circular lens/halo. */
+    static boolean isTextOrWideItem(View v) {
+        if (v == null) return false;
+        int w = v.getWidth(), h = v.getHeight();
+        if (w > 0 && h > 0 && w > h * 1.45f) return true;
+        return hasVisibleText(v, 0);
+    }
+
+    private static boolean hasVisibleText(View v, int depth) {
+        if (v == null || v.getVisibility() != View.VISIBLE || depth > 5) return false;
+        if (v instanceof TextView) {
+            CharSequence t = ((TextView) v).getText();
+            return t != null && t.toString().trim().length() > 0;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                if (hasVisibleText(g.getChildAt(i), depth + 1)) return true;
+            }
+        }
+        return false;
     }
 
     static void attachUniversalCategories(ViewGroup track) {
@@ -170,7 +194,8 @@ final class Slider {
             }
             prune();
             if (selected == null) selected = activated != null ? activated : fallback;
-            if (selected == null || !selected.getGlobalVisibleRect(visible) || !track.getGlobalVisibleRect(viewport)
+            if (selected == null || isTextOrWideItem(selected) || !selected.getGlobalVisibleRect(visible)
+                    || !track.getGlobalVisibleRect(viewport)
                     || !track.getRootView().getGlobalVisibleRect(rootBounds, rootOffset)) {
                 clearHalo();
                 return;
@@ -188,12 +213,18 @@ final class Slider {
 
     /** Selection or scroll moved? Retarget the lens. Cheap: a handful of children. */
     private void check() {
-        if (!track.isShown() || track.getWidth() == 0) return;
-        if (!Prefs.b(track.getContext(), Prefs.GLASS_ON)) return;   // glass off: Gboard's own indicator stays
+        boolean honor = HonorGlass.available();
+        if (!track.isShown() || track.getWidth() == 0 || !Prefs.b(track.getContext(), Prefs.GLASS_ON)) {
+            if (!honor) clearUniversal();
+            return;
+        }
         View sel = picker.selected(track);
-        if (sel == null) return;
+        if (sel == null || (!honor && circle && isTextOrWideItem(sel))) {
+            if (!honor) clearUniversal();
+            return;
+        }
         if (circle) {                                       // emoji categories: the chip itself glows
-            if (HonorGlass.available()) SelectGlow.select(sel); else universalChip(sel);
+            if (honor) SelectGlow.select(sel); else universalChip(sel);
         }
         float bw = sel.getWidth(), bh = sel.getHeight();
         float iw = circle ? Math.min(bw, bh) * (1f - inset) : bw * (1f - inset);
@@ -288,6 +319,19 @@ final class Slider {
             lens.accent = dark ? 0x30ffffff : 0x40ffffff;
         } else lens.setPill(r);
         if (track.getBackground() != lens) track.setBackground(lens);
+    }
+
+    private void clearUniversal() {
+        running = false;
+        cx = Float.NaN;
+        lastSel = null;
+        if (lens != null && track.getBackground() == lens) track.setBackground(null);
+        lens = null;
+        if (lit != null && lit.getBackground() instanceof GlassCaps.KeyDrawable) {
+            ((GlassCaps.KeyDrawable) lit.getBackground()).accent = 0;
+            lit.getBackground().invalidateSelf();
+        }
+        lit = null;
     }
 
     /** Universal: the selected chip's own glass brightens a little (Honor's SelectGlow, drawn). */

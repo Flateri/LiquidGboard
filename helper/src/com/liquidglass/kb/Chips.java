@@ -98,6 +98,51 @@ final class Chips {
             GlassLabels.paintUniversal(chip, GlassLabels.universalColor(dark));
     }
 
+    /** Keep any visible clipboard chip vertically centered in the header strip after layout / slab changes. */
+    static void reposition(View root) {
+        if (host == root && chip != null && root instanceof ViewGroup) {
+            positionChip((ViewGroup) root, chip);
+        }
+    }
+
+    private static void positionChip(ViewGroup root, TextView v) {
+        float dp = root.getResources().getDisplayMetrics().density;
+        View hdr = GlassHeader.header(root);
+        Rect hr = new Rect();
+        boolean hasHdr = false;
+        if (hdr != null && hdr.getHeight() > 0 && hdr.getVisibility() != View.GONE) {
+            try {
+                hdr.getDrawingRect(hr);
+                root.offsetDescendantRectToMyCoords(hdr, hr);
+                hasHdr = !hr.isEmpty() && hr.height() > 0;
+            } catch (Throwable ignored) {}
+        }
+        Object slabObj = root.getTag(0x6c6b0002 + 1);
+        Rect slab = slabObj instanceof Rect && !((Rect) slabObj).isEmpty() ? (Rect) slabObj : null;
+        int slabTop = slab != null ? slab.top : (hasHdr ? hr.top : Math.max(0, root.getHeight() - (int) (270 * dp)));
+        int h = hasHdr
+                ? Math.min((int) (36 * dp), Math.max((int) (28 * dp), hr.height() - (int) (10 * dp)))
+                : (int) (36 * dp);
+        int minTop = slabTop + Math.round(6f * dp);
+        int topMargin;
+        if (hasHdr) {
+            int centered = hr.top + (hr.height() - h) / 2;
+            int maxTop = Math.max(minTop, hr.bottom - h - Math.round(2f * dp));
+            topMargin = Math.max(minTop, Math.min(centered, maxTop));
+        } else {
+            topMargin = minTop + Math.max(0, ((int) (46 * dp) - h) / 2);
+        }
+        FrameLayout.LayoutParams lp = v.getLayoutParams() instanceof FrameLayout.LayoutParams
+                ? (FrameLayout.LayoutParams) v.getLayoutParams()
+                : new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h,
+                        Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        if (lp.height != h || lp.topMargin != topMargin || v.getLayoutParams() != lp) {
+            lp.height = h;
+            lp.topMargin = topMargin;
+            v.setLayoutParams(lp);
+        }
+    }
+
     private static void check(boolean justCopied) {
         // keyboard hidden or smart chips turned off: the clipboard is not read at all
         if (host == null || !host.isShown() || cm == null || !Prefs.b(host.getContext(), Prefs.SMART_CLIP)) return;
@@ -201,14 +246,7 @@ final class Chips {
         v.setPadding(ph, 0, ph, 0);
         v.setMaxWidth((int) (host.getWidth() * 0.62f));
         v.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-        int h = (int) (40 * dp);
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h,
-                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        // float in the middle of the toolbar row (top of the glass slab + half the header)
-        Object slab = host.getTag(0x6c6b0002 + 1);
-        int top = slab instanceof Rect && !((Rect) slab).isEmpty() ? ((Rect) slab).top + (int) (10 * dp) : Math.max(0, host.getHeight() - (int) (300 * dp));
-        lp.topMargin = top + Math.max(0, ((int) (48 * dp) - h) / 2);
-        v.setLayoutParams(lp);
+        positionChip(host, v);
         v.setElevation(6 * dp);
         v.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View x) { Haptics.pick(x.getContext()); paste(f); }
@@ -218,6 +256,8 @@ final class Chips {
         });
         chip = v;
         host.addView(v);
+        final ViewGroup hRoot = host;
+        host.post(new Runnable() { @Override public void run() { reposition(hRoot); } });
         // the chip takes the toolbar row for itself: Gboard's icons and its own clipboard
         // suggestion fade out underneath (they used to show through / overlap the chip)
         View hdr = GlassHeader.header(host);
