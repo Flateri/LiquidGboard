@@ -623,8 +623,6 @@ final class GlassHeader {
         }
     }
 
-    private static final int TAG_FIELD_PAD = 0x6c6b005d;
-
     private static void glassUniversalPill(View v, boolean dark, float dp) {
         String cls = v.getClass().getName();
         if (cls.endsWith("TranslateLanguageBar") || cls.endsWith("ExpressionSearchBar")) {
@@ -632,21 +630,7 @@ final class GlassHeader {
             return;
         }
         boolean field = v.getTag(TAG_DONE + 13) != null;
-        if (field && v.getTag(TAG_FIELD_PAD) == null) {
-            v.setTag(TAG_FIELD_PAD, Boolean.TRUE);
-            int padV = Math.round(9f * dp);
-            int padH = Math.round(14f * dp);
-            int pt = Math.max(v.getPaddingTop(), padV);
-            int pb = Math.max(v.getPaddingBottom(), padV);
-            int pl = Math.max(v.getPaddingLeft(), padH);
-            int pr = Math.max(v.getPaddingRight(), padH);
-            if (pt != v.getPaddingTop() || pb != v.getPaddingBottom() || pl != v.getPaddingLeft() || pr != v.getPaddingRight()) {
-                v.setPadding(pl, pt, pr, pb);
-            }
-            int minH = Math.round(42f * dp);
-            if (v.getMinimumHeight() < minH) v.setMinimumHeight(minH);
-        }
-        RectF shape = field ? new RectF(1.5f * dp, 0.5f * dp, v.getWidth() - 1.5f * dp, v.getHeight() - 0.5f * dp)
+        RectF shape = field ? new RectF(2 * dp, 3 * dp, v.getWidth() - 2 * dp, v.getHeight() - 3 * dp)
                 : new RectF(0, v.getHeight() * 0.12f, v.getWidth(), v.getHeight() * 0.88f);
         float cornerRadius = field ? 15f * dp : -1f;
         Drawable background = v.getBackground();
@@ -953,7 +937,7 @@ final class GlassHeader {
             c.translate(host.getScrollX(), host.getScrollY());
             if (!HonorGlass.available()) {
                 // Non-Honor fallback: clean, static subtle neutral glass outline (no RGB rainbow).
-                r.set(b.left + 1.5f * dp, b.top + 0.5f * dp, b.right - 1.5f * dp, b.bottom - 0.5f * dp);
+                r.set(b.left + 2 * dp, b.top + 3 * dp, b.right - 2 * dp, b.bottom - 3 * dp);
                 r.inset(0.5f * dp, 0.5f * dp);
                 float rad = Math.min(15f * dp, Math.min(r.width(), r.height()) / 2f);
                 p.setShader(null);

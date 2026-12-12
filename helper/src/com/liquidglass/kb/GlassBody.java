@@ -637,11 +637,10 @@ final class GlassBody {
             edgeFactor = edgeK;
 
             float top = slab.top, bottom = slab.bottom;
-            // Dark mode uses a smoky neutral dark-gray tint (#282B32 @ ~66% -> #23262D @ ~68%):
-            // - Over pure black (#000000): lifts to a soft dark gray (~#1A1C21 -> #181A1F).
-            // - Over pure white (#FFFFFF): darkens to medium-dark slate (~#717378 -> #6A6C71) so white labels stay crisp.
-            // - Over colorful wallpapers: ~32%-34% of the blurred backdrop passes through cleanly.
-            int base = scaleAlpha(dark ? 0xad23262d : 0x55e9ecf2, tintK);
+            // Clear, airy glass body with a very light neutral smoky tint (~17% -> ~21% alpha at Tint = 40)
+            // so wallpapers shine right through; legibility over pure-white apps lives on the smoky key caps
+            // and shadowed white labels rather than darkening the whole slab.
+            int base = scaleAlpha(dark ? 0x36181b22 : 0x55e9ecf2, tintK);
             if (!flat && !docked && !slab.isEmpty()) {
                 float side = Math.min(12 * dp / slab.width(), 0.49f);
                 int falloff = scaleAlpha(dark ? 0x5910141c : 0x35253855, edgeK);
@@ -654,7 +653,7 @@ final class GlassBody {
                 tint.setColor(base);  // continue the slab's bottom tint with no seam
             } else if (!slab.isEmpty()) {
                 tint.setShader(new LinearGradient(0, top, 0, bottom,
-                        scaleAlpha(dark ? 0xa8282b32 : 0x40f6f7fb, tintK), base, Shader.TileMode.CLAMP));
+                        scaleAlpha(dark ? 0x2c1c1f26 : 0x40f6f7fb, tintK), base, Shader.TileMode.CLAMP));
                 sheen.setShader(new LinearGradient(0, top, 0, top + 90 * dp,
                         scaleAlpha(dark ? 0x16ffffff : 0x40ffffff, edgeK), 0x00ffffff, Shader.TileMode.CLAMP));
                 float bevelDepth = Math.min(18 * dp, slab.height() / 2f);
@@ -745,7 +744,7 @@ final class GlassBody {
             c.drawPath(clip, tint);
             if (panel) {
                 if (panelPaint == null) panelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-                panelPaint.setColor(dark ? 0x261c1f26 : 0x30ffffff);
+                panelPaint.setColor(dark ? 0x24181b22 : 0x30ffffff);
                 c.drawPath(clip, panelPaint);
             }
             if (flat) {

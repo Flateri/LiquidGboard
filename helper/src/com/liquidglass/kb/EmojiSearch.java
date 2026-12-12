@@ -26,12 +26,7 @@ final class EmojiSearch {
      */
     static void fit(View box, RectF r) {
         float h = buttonSize(box);
-        if (!HonorGlass.available()) {
-            float dp = box.getResources().getDisplayMetrics().density;
-            float roomy = Math.max(h, 40f * dp);
-            h = Math.min(box.getHeight() - 2f * dp, roomy);
-        }
-        if (h <= 0 || h >= box.getHeight()) h = box.getHeight() * (HonorGlass.available() ? 0.77f : 0.90f);
+        if (h <= 0 || h >= box.getHeight()) h = box.getHeight() * 0.77f;
         float cy = box.getHeight() / 2f;
         r.top = cy - h / 2f;
         r.bottom = cy + h / 2f;
