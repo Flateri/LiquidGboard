@@ -17,16 +17,23 @@ import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsetsController;
+import android.widget.BaseAdapter;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.Switch;
@@ -157,7 +164,13 @@ public class SettingsActivity extends Activity {
         if (HonorGlass.available() || Prefs.b(this, Prefs.UNIVERSAL)) {
             toggle(g, Prefs.UNIVERSAL, "Preview universal glass", "How LiquidGboard looks on phones without MagicOS 11. Restarts the keyboard");
         }
-        if (!HonorGlass.available()) lightAppsRow(g);
+        if (!HonorGlass.available()) {
+            toggle(g, Prefs.LIGHT_CONTRAST, "Contrast boost for light apps",
+                    "Apply a smoky contrast tint while typing in white-background apps");
+            toggle(g, Prefs.LIGHT_AUTO, "Auto-detect light apps",
+                    "Detect forced-light app themes automatically (off = selected apps only)");
+            lightAppsRow(g);
+        }
         fineTune(g);
         addCard(g);
 
@@ -309,8 +322,8 @@ public class SettingsActivity extends Activity {
     private String lightAppsSummaryText() {
         int n = LightApps.listedCount(this);
         return n > 0
-                ? "Auto-detect + " + n + " listed app" + (n == 1 ? "" : "s") + " (smoky contrast tint)"
-                : "Auto-detect light apps (tap to add package names)";
+                ? n + " app" + (n == 1 ? "" : "s") + " selected"
+                : "Choose apps that use a smoky contrast tint";
     }
 
     private void lightAppsRow(LinearLayout card) {
@@ -319,50 +332,147 @@ public class SettingsActivity extends Activity {
         if (labels.getChildCount() > 1 && labels.getChildAt(1) instanceof TextView) {
             lightAppsSummary = (TextView) labels.getChildAt(1);
         }
-        row.setOnClickListener(v -> editLightApps());
+        row.setOnClickListener(v -> openLightAppPicker());
     }
 
-    private void editLightApps() {
+    private void openLightAppPicker() {
+        final java.util.HashSet<String> selected = LightApps.selectedPackages(this);
+        final java.util.ArrayList<LightApps.AppEntry> all = new java.util.ArrayList<>();
+        final java.util.ArrayList<LightApps.AppEntry> shown = new java.util.ArrayList<>();
+
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (20 * dp);
-        wrap.setPadding(pad, (int) (12 * dp), pad, (int) (4 * dp));
+        int padH = (int) (18 * dp);
+        wrap.setPadding(padH, (int) (10 * dp), padH, 0);
 
-        TextView msg = label("Comma-separated package names that always get a smoky contrast tint over white backgrounds. Prefix with ! to exclude an auto-detected app.", 13, sub, false);
-        wrap.addView(msg);
+        final EditText search = new EditText(this);
+        search.setHint("Search apps…");
+        search.setSingleLine(true);
+        search.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        wrap.addView(search, new LinearLayout.LayoutParams(MATCH, WRAP));
 
-        final EditText input = new EditText(this);
-        input.setHint("e.g. com.example.app, com.other.app");
-        input.setText(Prefs.s(this, Prefs.LIGHT_APPS, ""));
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        input.setMinLines(2);
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        ilp.topMargin = (int) (12 * dp);
-        wrap.addView(input, ilp);
+        final TextView empty = new TextView(this);
+        empty.setText("Loading installed apps…");
+        empty.setTextSize(14);
+        empty.setGravity(Gravity.CENTER);
+        empty.setPadding(0, (int) (28 * dp), 0, (int) (28 * dp));
+        wrap.addView(empty, new LinearLayout.LayoutParams(MATCH, WRAP));
 
-        android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this)
+        final ListView lv = new ListView(this);
+        lv.setVisibility(View.GONE);
+        lv.setDividerHeight(Math.max(1, (int) (0.5f * dp)));
+        int listH = Math.min((int) (420 * dp), (int) (getResources().getDisplayMetrics().heightPixels * 0.55f));
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(MATCH, listH);
+        llp.topMargin = (int) (8 * dp);
+        wrap.addView(lv, llp);
+
+        final BaseAdapter adapter = new BaseAdapter() {
+            @Override public int getCount() { return shown.size(); }
+            @Override public LightApps.AppEntry getItem(int pos) { return shown.get(pos); }
+            @Override public long getItemId(int pos) { return pos; }
+
+            @Override public View getView(int pos, View convertView, ViewGroup parent) {
+                LinearLayout row;
+                ImageView icon;
+                TextView name;
+                CheckBox cb;
+                if (convertView instanceof LinearLayout && convertView.getTag() instanceof View[]) {
+                    row = (LinearLayout) convertView;
+                    View[] h = (View[]) row.getTag();
+                    icon = (ImageView) h[0];
+                    name = (TextView) h[1];
+                    cb = (CheckBox) h[2];
+                } else {
+                    Context dCtx = parent.getContext();
+                    row = new LinearLayout(dCtx);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setPadding((int) (4 * dp), (int) (10 * dp), (int) (4 * dp), (int) (10 * dp));
+                    icon = new ImageView(dCtx);
+                    int iconSize = (int) (36 * dp);
+                    LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(iconSize, iconSize);
+                    icLp.rightMargin = (int) (12 * dp);
+                    row.addView(icon, icLp);
+                    name = new TextView(dCtx);
+                    name.setTextSize(15);
+                    name.setSingleLine(true);
+                    name.setEllipsize(TextUtils.TruncateAt.END);
+                    LinearLayout.LayoutParams nmLp = new LinearLayout.LayoutParams(0, WRAP, 1f);
+                    nmLp.rightMargin = (int) (8 * dp);
+                    row.addView(name, nmLp);
+                    cb = new CheckBox(dCtx);
+                    cb.setClickable(false);
+                    cb.setFocusable(false);
+                    row.addView(cb, new LinearLayout.LayoutParams(WRAP, WRAP));
+                    row.setTag(new View[]{icon, name, cb});
+                }
+                LightApps.AppEntry entry = shown.get(pos);
+                icon.setImageDrawable(entry.icon);
+                name.setText(entry.label);
+                cb.setChecked(entry.checked);
+                return row;
+            }
+        };
+        lv.setAdapter(adapter);
+
+        final Runnable applyFilter = () -> {
+            String q = search.getText() != null ? search.getText().toString().trim().toLowerCase(java.util.Locale.ROOT) : "";
+            shown.clear();
+            for (LightApps.AppEntry e : all) {
+                if (q.isEmpty() || e.label.toLowerCase(java.util.Locale.ROOT).contains(q)
+                        || e.pkg.toLowerCase(java.util.Locale.ROOT).contains(q)) {
+                    shown.add(e);
+                }
+            }
+            adapter.notifyDataSetChanged();
+            if (!all.isEmpty()) {
+                empty.setVisibility(shown.isEmpty() ? View.VISIBLE : View.GONE);
+                empty.setText("No matching apps");
+                lv.setVisibility(shown.isEmpty() ? View.GONE : View.VISIBLE);
+            }
+        };
+
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { applyFilter.run(); }
+            @Override public void afterTextChanged(Editable s) {}
+        });
+
+        lv.setOnItemClickListener((parent, view, pos, id) -> {
+            if (pos < 0 || pos >= shown.size()) return;
+            LightApps.AppEntry entry = shown.get(pos);
+            entry.checked = !entry.checked;
+            String key = entry.pkg.toLowerCase(java.util.Locale.ROOT);
+            if (entry.checked) selected.add(key); else selected.remove(key);
+            sp.edit().putString(Prefs.LIGHT_APPS, LightApps.encode(selected)).apply();
+            LightApps.clearCache();
+            if (lightAppsSummary != null) lightAppsSummary.setText(lightAppsSummaryText());
+            adapter.notifyDataSetChanged();
+        });
+
+        final android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
                 .setTitle("Light-background apps")
                 .setView(wrap)
-                .setPositiveButton("Save", (d, w) -> {
-                    String cleaned = LightApps.normalizeList(input.getText() != null ? input.getText().toString() : "");
-                    sp.edit().putString(Prefs.LIGHT_APPS, cleaned).apply();
-                    LightApps.clearCache();
-                    if (lightAppsSummary != null) lightAppsSummary.setText(lightAppsSummaryText());
-                })
-                .setNegativeButton(android.R.string.cancel, null);
+                .setPositiveButton("Done", null)
+                .show();
 
-        final String last = LightApps.lastHostPackage();
-        if (last != null && !last.isEmpty()) {
-            b.setNeutralButton("Add last app", (d, w) -> {
-                String cur = input.getText() != null ? input.getText().toString().trim() : "";
-                String next = LightApps.normalizeList(cur.isEmpty() ? last : cur + ", " + last);
-                sp.edit().putString(Prefs.LIGHT_APPS, next).apply();
-                LightApps.clearCache();
-                if (lightAppsSummary != null) lightAppsSummary.setText(lightAppsSummaryText());
-                android.widget.Toast.makeText(this, "Added " + last, android.widget.Toast.LENGTH_SHORT).show();
+        final Context appCtx = getApplicationContext();
+        final java.util.HashSet<String> initialSelected = new java.util.HashSet<>(selected);
+        new Thread(() -> {
+            final java.util.ArrayList<LightApps.AppEntry> loaded = LightApps.loadLaunchableApps(appCtx, initialSelected);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || !dialog.isShowing()) return;
+                all.clear();
+                all.addAll(loaded);
+                if (all.isEmpty()) {
+                    empty.setText("No installed apps found");
+                    empty.setVisibility(View.VISIBLE);
+                    lv.setVisibility(View.GONE);
+                } else {
+                    applyFilter.run();
+                }
             });
-        }
-        b.show();
+        }, "lgb-app-picker").start();
     }
 
     private static final String[] GLASS_SLIDERS = {Prefs.REFRACTION, Prefs.THICKNESS, Prefs.DEPTH, Prefs.DISPERSION,

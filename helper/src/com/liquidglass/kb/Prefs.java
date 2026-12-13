@@ -24,6 +24,8 @@ public final class Prefs {
     public static final String POPUP_GLASS = "popup_glass";
     public static final String FOLLOW_SYSTEM = "follow_system"; // MagicOS transparency slider
     public static final String ADAPT_COLOR = "adapt_color";     // tint glass to the app behind
+    public static final String LIGHT_CONTRAST = "light_contrast"; // master toggle: contrast boost for light apps (non-Honor)
+    public static final String LIGHT_AUTO = "light_auto";       // auto-detect light apps via PackageManager (non-Honor)
     public static final String LIGHT_APPS = "light_apps";       // comma-separated light-background package names (non-Honor)
     public static final String SMART_CLIP = "smart_clip";       // clipboard chips
     public static final String RAMBLER = "rambler";             // next-gen voice typing flags
@@ -158,7 +160,7 @@ public final class Prefs {
 
     static boolean defBool(String k) {
         if (AI_ALL_LANGS.equals(k) || SPLIT.equals(k) || UNIVERSAL.equals(k) || HIDE_SPACE_LABEL.equals(k)
-                || LONG_EDIT_FIRST.equals(k)
+                || LONG_EDIT_FIRST.equals(k) || LIGHT_AUTO.equals(k)
                 || HAPTICS_ON.equals(k) || HAPTIC_RELEASE.equals(k)
                 || HAPTIC_SPACE.equals(k) || HAPTIC_DELETE.equals(k) || HAPTIC_ENTER.equals(k)) return false;
         return true;

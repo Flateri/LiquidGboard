@@ -797,6 +797,17 @@ public final class Patcher {
             return nm != null && (nm.equals("android.permission.INJECT_KEY_EVENTS") || nm.equals("android.permission.GET_PACKAGE_SIZE")
                     || nm.contains("READ_DEVICE_ORIGIN_FIRST_PARTY"));
         });
+        boolean hasQueryAll = false;
+        for (ResXmlElement c : children(root)) {
+            if ("uses-permission".equals(c.getName()) && "android.permission.QUERY_ALL_PACKAGES".equals(str(c, A_NAME))) {
+                hasQueryAll = true;
+                break;
+            }
+        }
+        if (!hasQueryAll) {
+            ResXmlElement perm = root.newElement("uses-permission");
+            setStr(perm, "name", A_NAME, "android.permission.QUERY_ALL_PACKAGES");
+        }
         // a fresh versionCode so Gboard rebuilds its cached keyboard layouts (minutes since 1970)
         mf.setVersionCode((int) (176027078L + System.currentTimeMillis() / 60000L));
         log.line("  " + off + " telemetry / debug components off");

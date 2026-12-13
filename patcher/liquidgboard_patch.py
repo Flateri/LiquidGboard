@@ -181,6 +181,8 @@ for name in OFF:
 for perm in ('android.permission.INJECT_KEY_EVENTS', 'android.permission.GET_PACKAGE_SIZE'):
     x = re.sub(r'\s*<uses-permission[^>]*android:name="' + re.escape(perm) + r'"[^>]*/>', '', x)
 x = re.sub(r'\s*<uses-permission[^>]*READ_DEVICE_ORIGIN_FIRST_PARTY[^>]*/>', '', x)
+if 'android.permission.QUERY_ALL_PACKAGES' not in x:
+    x = x.replace('<application', '<uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>\n    <application', 1)
 # new versionCode so Gboard rebuilds its cached keyboard layouts
 vc = 176027078 + int(time.time()) // 60   # minutes since 1970: always increases (no wrap -> no downgrade refusals)
 x = re.sub(r'android:versionCode="\d+"', f'android:versionCode="{vc}"', x, count=1) if 'android:versionCode=' in x \
