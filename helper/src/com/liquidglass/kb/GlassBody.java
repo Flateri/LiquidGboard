@@ -97,7 +97,23 @@ final class GlassBody {
             v.setBackground(nav);
         }
         nav.setPanel(lastPanel);
+        nav.setLightApp(dark && LightApps.isActiveLight(v.getContext()));
         nav.setSlab(new Rect(0, 0, v.getWidth(), v.getHeight()));
+    }
+
+    /**
+     * Fast per-frame check on the non-Honor path: when the user switches between a light-background
+     * app and the home screen / dark apps, update both the keyboard slab and nav-bar strip immediately.
+     */
+    static void syncLightApp(View root, boolean dark, float dp) {
+        if (HonorGlass.available() || root == null || root.getTag(TAG_POPUP_ROOT) != null) return;
+        Drawable bg = root.getBackground();
+        if (!(bg instanceof BodyDrawable)) return;
+        BodyDrawable body = (BodyDrawable) bg;
+        boolean want = dark && LightApps.isActiveLight(root.getContext());
+        if (body.isLightApp() == want) return;
+        body.setLightApp(want);
+        try { universalNavStrip(root, dark, dp); } catch (Throwable ignored) {}
     }
 
     /**
@@ -574,6 +590,22 @@ final class GlassBody {
 
         /** Docked at the screen's bottom: only the top corners round (the display's own cut the rest). */
         private boolean docked = true;
+        /** Active foreground app has a light/white background (temporary smoky contrast tint in dark mode). */
+        private boolean lightApp;
+
+        boolean isLightApp() { return lightApp; }
+
+        void setLightApp(boolean on) {
+            if (lightApp == on) return;
+            lightApp = on;
+            tintFactor = -1f;
+            if (!slab.isEmpty()) {
+                float tintK = GlassTune.tint(host.getContext());
+                float edgeK = GlassTune.edge(host.getContext());
+                applyTintShaders(tintK, edgeK);
+            }
+            invalidateSelf();
+        }
 
         void setDocked(boolean d) {
             if (docked == d) return;
@@ -633,14 +665,28 @@ final class GlassBody {
                 slab.round(blurBounds);
                 windowBlur.request(blurBounds, radiusPx, flat ? 0f : 26 * dp, docked);
             }
+            applyTintShaders(tintK, edgeK);
+            invalidateSelf();
+        }
+
+        private void applyTintShaders(float tintK, float edgeK) {
             tintFactor = tintK;
             edgeFactor = edgeK;
 
             float top = slab.top, bottom = slab.bottom;
-            // Clear, airy glass body with a very light neutral smoky tint (~17% -> ~21% alpha at Tint = 40)
-            // so wallpapers shine right through; legibility over pure-white apps lives on the smoky key caps
-            // and shadowed white labels rather than darkening the whole slab.
-            int base = scaleAlpha(dark ? 0x36181b22 : 0x55e9ecf2, tintK);
+            // Default dark mode (home screen / dark apps): untouched crisp, glossy frosted lift (4f7f9b3).
+            // Only when a white/light-background foreground app is active in dark mode, apply a temporary
+            // smoky dark-gray contrast tint (~#24272E @ ~60% alpha) so white labels remain crisp.
+            int base;
+            int topColor;
+            if (dark && lightApp) {
+                float k = Math.max(0.85f, Math.min(1.25f, tintK));
+                topColor = scaleAlpha(0x99262930, k);
+                base = scaleAlpha(0x9e22252c, k);
+            } else {
+                topColor = scaleAlpha(dark ? 0x22dce2ec : 0x40f6f7fb, tintK);
+                base = scaleAlpha(dark ? 0x1cd8dee8 : 0x55e9ecf2, tintK);
+            }
             if (!flat && !docked && !slab.isEmpty()) {
                 float side = Math.min(12 * dp / slab.width(), 0.49f);
                 int falloff = scaleAlpha(dark ? 0x5910141c : 0x35253855, edgeK);
@@ -653,7 +699,7 @@ final class GlassBody {
                 tint.setColor(base);  // continue the slab's bottom tint with no seam
             } else if (!slab.isEmpty()) {
                 tint.setShader(new LinearGradient(0, top, 0, bottom,
-                        scaleAlpha(dark ? 0x2c1c1f26 : 0x40f6f7fb, tintK), base, Shader.TileMode.CLAMP));
+                        topColor, base, Shader.TileMode.CLAMP));
                 sheen.setShader(new LinearGradient(0, top, 0, top + 90 * dp,
                         scaleAlpha(dark ? 0x16ffffff : 0x40ffffff, edgeK), 0x00ffffff, Shader.TileMode.CLAMP));
                 float bevelDepth = Math.min(18 * dp, slab.height() / 2f);
@@ -662,7 +708,6 @@ final class GlassBody {
                                 scaleAlpha(dark ? 0x1210141c : 0x221f304f, edgeK), 0x0010141c},
                         new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
             }
-            invalidateSelf();
         }
 
         private void updateFrost(float factor) {
@@ -744,7 +789,7 @@ final class GlassBody {
             c.drawPath(clip, tint);
             if (panel) {
                 if (panelPaint == null) panelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-                panelPaint.setColor(dark ? 0x24181b22 : 0x30ffffff);
+                panelPaint.setColor(dark ? 0x38282c34 : 0x30ffffff);
                 c.drawPath(clip, panelPaint);
             }
             if (flat) {

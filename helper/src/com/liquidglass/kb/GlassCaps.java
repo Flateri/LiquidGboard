@@ -299,8 +299,7 @@ final class GlassCaps {
             outerEdge.set(cap);
             outerEdge.inset(0.5f * dp, 0.5f * dp);
             fill.setShader(new LinearGradient(0, cap.top, 0, cap.bottom,
-                    dark ? tintColor(0x1e2128, 115, tint) : white(140, tint),
-                    dark ? tintColor(0x1e2128, 102, tint) : white(89, tint), Shader.TileMode.CLAMP));
+                    white(dark ? 54 : 140, tint), white(dark ? 36 : 89, tint), Shader.TileMode.CLAMP));
             // Rim lit from the top-left, fading to a faint edge bottom-right: reads as a curved edge
             rim.setShader(new LinearGradient(cap.left, cap.top, cap.right, cap.bottom,
                     new int[]{white(dark ? 155 : 255, edge), white(dark ? 34 : 102, edge), white(dark ? 74 : 179, edge)},
@@ -317,11 +316,7 @@ final class GlassCaps {
         }
 
         private static int white(int alpha, float factor) {
-            return tintColor(0x00ffffff, alpha, factor);
-        }
-
-        private static int tintColor(int rgb, int alpha, float factor) {
-            return (Math.min(255, Math.round(alpha * factor)) << 24) | (rgb & 0x00ffffff);
+            return (Math.min(255, Math.round(alpha * factor)) << 24) | 0x00ffffff;
         }
 
         private android.graphics.RuntimeShader shader;

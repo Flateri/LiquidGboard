@@ -157,6 +157,7 @@ public class SettingsActivity extends Activity {
         if (HonorGlass.available() || Prefs.b(this, Prefs.UNIVERSAL)) {
             toggle(g, Prefs.UNIVERSAL, "Preview universal glass", "How LiquidGboard looks on phones without MagicOS 11. Restarts the keyboard");
         }
+        if (!HonorGlass.available()) lightAppsRow(g);
         fineTune(g);
         addCard(g);
 
@@ -302,6 +303,67 @@ public class SettingsActivity extends Activity {
     }
 
     // ------------------------------------------------------------------ fine tuning
+
+    private TextView lightAppsSummary;
+
+    private String lightAppsSummaryText() {
+        int n = LightApps.listedCount(this);
+        return n > 0
+                ? "Auto-detect + " + n + " listed app" + (n == 1 ? "" : "s") + " (smoky contrast tint)"
+                : "Auto-detect light apps (tap to add package names)";
+    }
+
+    private void lightAppsRow(LinearLayout card) {
+        LinearLayout row = actionRow(card, "Light-background apps", lightAppsSummaryText(), "›");
+        LinearLayout labels = (LinearLayout) row.getChildAt(0);
+        if (labels.getChildCount() > 1 && labels.getChildAt(1) instanceof TextView) {
+            lightAppsSummary = (TextView) labels.getChildAt(1);
+        }
+        row.setOnClickListener(v -> editLightApps());
+    }
+
+    private void editLightApps() {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (20 * dp);
+        wrap.setPadding(pad, (int) (12 * dp), pad, (int) (4 * dp));
+
+        TextView msg = label("Comma-separated package names that always get a smoky contrast tint over white backgrounds. Prefix with ! to exclude an auto-detected app.", 13, sub, false);
+        wrap.addView(msg);
+
+        final EditText input = new EditText(this);
+        input.setHint("e.g. com.example.app, com.other.app");
+        input.setText(Prefs.s(this, Prefs.LIGHT_APPS, ""));
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setMinLines(2);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        ilp.topMargin = (int) (12 * dp);
+        wrap.addView(input, ilp);
+
+        android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this)
+                .setTitle("Light-background apps")
+                .setView(wrap)
+                .setPositiveButton("Save", (d, w) -> {
+                    String cleaned = LightApps.normalizeList(input.getText() != null ? input.getText().toString() : "");
+                    sp.edit().putString(Prefs.LIGHT_APPS, cleaned).apply();
+                    LightApps.clearCache();
+                    if (lightAppsSummary != null) lightAppsSummary.setText(lightAppsSummaryText());
+                })
+                .setNegativeButton(android.R.string.cancel, null);
+
+        final String last = LightApps.lastHostPackage();
+        if (last != null && !last.isEmpty()) {
+            b.setNeutralButton("Add last app", (d, w) -> {
+                String cur = input.getText() != null ? input.getText().toString().trim() : "";
+                String next = LightApps.normalizeList(cur.isEmpty() ? last : cur + ", " + last);
+                sp.edit().putString(Prefs.LIGHT_APPS, next).apply();
+                LightApps.clearCache();
+                if (lightAppsSummary != null) lightAppsSummary.setText(lightAppsSummaryText());
+                android.widget.Toast.makeText(this, "Added " + last, android.widget.Toast.LENGTH_SHORT).show();
+            });
+        }
+        b.show();
+    }
 
     private static final String[] GLASS_SLIDERS = {Prefs.REFRACTION, Prefs.THICKNESS, Prefs.DEPTH, Prefs.DISPERSION,
             Prefs.FROST, Prefs.TINT, Prefs.EDGE, Prefs.JELLY};

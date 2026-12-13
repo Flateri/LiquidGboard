@@ -350,6 +350,7 @@ public final class Glass {
             Window nw = imeWindow != null ? imeWindow.get() : null;
             long nb = android.os.SystemClock.uptimeMillis();
             GlassWindow.enforceNavBar(root);
+            if (!HonorGlass.available()) GlassBody.syncLightApp(root, dark(c), root.getResources().getDisplayMetrics().density);
             if (nw == null || nb - navBarAt > 1000) { navBarAt = nb; navBarViews(root); }
             else {
                 // Gboard re-paints the bottom on layout changes: catch it before this frame draws
@@ -894,6 +895,7 @@ public final class Glass {
             boolean docked = !floating && dockedAtBottom(root, slab);   // floating keeps all four corners
             body.setPanel(panel);
             body.setDocked(docked);
+            body.setLightApp(dark && LightApps.isActiveLight(c));
             body.setSlab(slab);
             GlassBody.markBody(root, slab);
             Chips.reposition(root);

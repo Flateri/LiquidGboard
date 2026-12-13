@@ -5,14 +5,8 @@ import static com.liquidglass.kb.Glass.generation;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
-import android.graphics.BlendMode;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
-import android.graphics.PorterDuff;
-import android.graphics.PorterDuffColorFilter;
-import android.graphics.RenderEffect;
-import android.graphics.Shader;
-import android.os.Build;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
@@ -56,59 +50,6 @@ final class GlassLabels {
     }
 
     private static final int TAG_HINT_COLOR = 0x6c6b0058;
-    private static final int TAG_LABEL_SHADOW = 0x6c6b005f;
-    private static RenderEffect iconShadow;
-    private static float iconShadowDp;
-
-    private static RenderEffect iconDropShadow(float dp) {
-        if (Build.VERSION.SDK_INT < 31) return null;
-        if (iconShadow != null && iconShadowDp == dp) return iconShadow;
-        try {
-            RenderEffect identity = RenderEffect.createOffsetEffect(0f, 0f);
-            RenderEffect blur = RenderEffect.createBlurEffect(2.0f * dp, 2.0f * dp, Shader.TileMode.DECAL);
-            RenderEffect dark = RenderEffect.createColorFilterEffect(
-                    new PorterDuffColorFilter(0x8c000000, PorterDuff.Mode.SRC_IN), blur);
-            RenderEffect shifted = RenderEffect.createOffsetEffect(0f, 0.8f * dp, dark);
-            iconShadow = RenderEffect.createBlendModeEffect(shifted, identity, BlendMode.SRC_OVER);
-            iconShadowDp = dp;
-            return iconShadow;
-        } catch (Throwable t) {
-            return null;
-        }
-    }
-
-    private static void applyTextShadow(TextView text, int color) {
-        boolean want = color == Color.WHITE && !(text instanceof android.widget.EditText);
-        if (want) {
-            if (text.getTag(TAG_LABEL_SHADOW) == null) {
-                float dp = text.getResources().getDisplayMetrics().density;
-                text.setShadowLayer(2.2f * dp, 0f, 0.8f * dp, 0x99000000);
-                text.setTag(TAG_LABEL_SHADOW, Boolean.TRUE);
-            }
-        } else if (text.getTag(TAG_LABEL_SHADOW) != null) {
-            text.setShadowLayer(0f, 0f, 0f, 0);
-            text.setTag(TAG_LABEL_SHADOW, null);
-        }
-    }
-
-    private static void applyIconShadow(ImageView icon, int color) {
-        if (Build.VERSION.SDK_INT < 31) return;
-        boolean want = color == Color.WHITE;
-        try {
-            if (want) {
-                if (icon.getTag(TAG_LABEL_SHADOW) == null) {
-                    RenderEffect fx = iconDropShadow(icon.getResources().getDisplayMetrics().density);
-                    if (fx != null) {
-                        icon.setRenderEffect(fx);
-                        icon.setTag(TAG_LABEL_SHADOW, Boolean.TRUE);
-                    }
-                }
-            } else if (icon.getTag(TAG_LABEL_SHADOW) != null) {
-                icon.setRenderEffect(null);
-                icon.setTag(TAG_LABEL_SHADOW, null);
-            }
-        } catch (Throwable ignored) {}
-    }
 
     private static void ownTextColor(TextView text, int tag, int color, boolean hint) {
         UniversalColor saved = (UniversalColor) text.getTag(tag);
@@ -131,7 +72,6 @@ final class GlassLabels {
         if (v instanceof TextView) {
             TextView text = (TextView) v;
             ownTextColor(text, TAG_UNIVERSAL_COLOR, color, false);
-            applyTextShadow(text, color);
             if (text instanceof android.widget.EditText) ownTextColor(text, TAG_HINT_COLOR, color, true);
         } else if (v instanceof ImageView) {
             ImageView icon = (ImageView) v;
@@ -145,7 +85,6 @@ final class GlassLabels {
                 icon.setColorFilter(color, android.graphics.PorterDuff.Mode.SRC_IN);
                 v.setTag(TAG_UNIVERSAL_COLOR, new UniversalColor(ours ? saved.original : current, icon.getColorFilter(), color));
             }
-            applyIconShadow(icon, color);
         } else if (v instanceof ViewGroup && (color == 0 || !v.getClass().getName().endsWith("CardView"))) {
             ViewGroup group = (ViewGroup) v;
             for (int i = 0; i < group.getChildCount(); i++) paintUniversal(group.getChildAt(i), color);

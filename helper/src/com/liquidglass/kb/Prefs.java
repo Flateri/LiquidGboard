@@ -24,6 +24,7 @@ public final class Prefs {
     public static final String POPUP_GLASS = "popup_glass";
     public static final String FOLLOW_SYSTEM = "follow_system"; // MagicOS transparency slider
     public static final String ADAPT_COLOR = "adapt_color";     // tint glass to the app behind
+    public static final String LIGHT_APPS = "light_apps";       // comma-separated light-background package names (non-Honor)
     public static final String SMART_CLIP = "smart_clip";       // clipboard chips
     public static final String RAMBLER = "rambler";             // next-gen voice typing flags
     public static final String AI_TOOLS = "ai_tools";           // AI Writing Tools flags (AICore)
